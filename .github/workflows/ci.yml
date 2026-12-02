@@ -30,8 +30,8 @@ jobs:
     # SwiftLint needs SourceKit, which the macOS runners ship.
     runs-on: macos-latest
     steps:
-      - uses: hugoh/gh-workflows/setup@7d30b69fa8ffc72ed90e3ba09aa2ff977ef6328e # v1.40.21
-      - uses: hugoh/gh-workflows/hk-check@7d30b69fa8ffc72ed90e3ba09aa2ff977ef6328e # v1.40.21
+      - uses: hugoh/gh-workflows/setup@7ee65724fff02bdd5be29944405ec80b8bd884f8 # v1.42.0
+      - uses: hugoh/gh-workflows/hk-check@7ee65724fff02bdd5be29944405ec80b8bd884f8 # v1.42.0
         env:
           PINACT_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -42,7 +42,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: hugoh/gh-workflows/setup@7d30b69fa8ffc72ed90e3ba09aa2ff977ef6328e # v1.40.21
+      - uses: hugoh/gh-workflows/setup@7ee65724fff02bdd5be29944405ec80b8bd884f8 # v1.42.0
       - run: mise run test:unit
       # Hosted runners have no audio device or capture permission, so the two tap scenarios are skipped there.
       - run: mise run test:e2e
@@ -71,7 +71,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: hugoh/gh-workflows/setup@7d30b69fa8ffc72ed90e3ba09aa2ff977ef6328e # v1.40.21
+      - uses: hugoh/gh-workflows/setup@7ee65724fff02bdd5be29944405ec80b8bd884f8 # v1.42.0
         with:
           fetch-depth: "0"
 
