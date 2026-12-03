@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["pyatv==0.18.0", "srptools<2"]
+# dependencies = ["pyatv==0.18.0", "srptools<3"]
 # ///
 """Print Swift golden vectors computed with pyatv/srptools, the reference the Swift AirPlay code must match."""
 
@@ -39,11 +39,13 @@ ctx = SRPContext(
 )
 x = ctx.get_common_password_hash(int.from_bytes(salt, "big"))
 verifier = ctx.get_common_password_verifier(x)
-server_public = ctx.get_server_public(verifier, int.from_bytes(b, "big"))
+server_public = ctx.get_server_public(
+    password_verifier=verifier, server_private=int.from_bytes(b, "big")
+)
 server_public_bytes = server_public.to_bytes(
     (server_public.bit_length() + 7) // 8, "big"
 )
-session = SRPClientSession(ctx, hexs(a))
+session = SRPClientSession(ctx, private=hexs(a))
 session.process(hexs(server_public_bytes), hexs(salt))
 emit("srpPrivate", hexs(a))
 emit("srpSalt", hexs(salt))

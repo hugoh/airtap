@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["pyatv==0.18.0", "srptools<2"]
+# dependencies = ["pyatv==0.18.0", "srptools<3"]
 # ///
 """End-to-end check of the Swift AirPlay sender against a fake AirPlay 2 receiver.
 
@@ -131,7 +131,7 @@ class FakeReceiver:
             verifier = ctx.get_common_password_verifier(
                 ctx.get_common_password_hash(salt)
             )
-            server = SRPServerSession(ctx, f"{verifier:x}")
+            server = SRPServerSession(ctx, password_verifier=f"{verifier:x}")
             state.update(server=server, salt=salt)
             public = binascii.unhexlify(server.public)
             reply = hap_tlv8.write_tlv(
@@ -146,9 +146,7 @@ class FakeReceiver:
             server.process(
                 binascii.hexlify(tlv[TLV.PublicKey]).decode(), f"{state['salt']:x}"
             )
-            if not server.verify_proof(
-                binascii.hexlify(tlv[TLV.Proof])
-            ):  # srptools compares hex as bytes
+            if not server.verify_proof(tlv[TLV.Proof]):
                 self.errors.append("client SRP proof rejected")
                 reply = hap_tlv8.write_tlv({TLV.SeqNo: b"\x04", TLV.Error: b"\x02"})
             else:
