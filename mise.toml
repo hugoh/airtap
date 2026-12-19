@@ -1,12 +1,12 @@
 [tools]
 jactionlint = "2.7.1"
 pinact = "5.0.2"
-biome = "2.6.10"
+biome = "2.6.11"
 ghalint = "1.6.0"
 gitleaks = "8.30.1"
 hk = "2.16.0"
 ruff = "0.17.7"
-rumdl = "0.4.1"
+rumdl = "0.4.2"
 shellcheck = "0.12.0"
 "github:anordal/shellharden" = "4.3.2"
 shfmt = "3.15.0"
@@ -14,7 +14,7 @@ swiftlint = "0.65.1"
 tombi = "1.12.0"
 ty = "0.0.115"
 typos = "1.53.0"
-uv = "0.13.14"
+uv = "0.13.15"
 "github:owenlamont/ryl" = "0.30.0"
 
 [tasks.test]
