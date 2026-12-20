@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+#MISE description="Build the release archives into dist/, stamped with $VERSION"
+set -euo pipefail
+
+: "${VERSION:?VERSION must be set}"
+rm -rf dist
+mkdir -p dist
+
+swift build -c release --product airtap
+BIN=".build/release/airtap"
+strip "$BIN"
+codesign --force --options runtime --sign - "$BIN"
+tar -czf "dist/airtap-${VERSION}-aarch64-apple-darwin.tar.gz" -C "$(dirname "$BIN")" airtap
+
+AIRTAP_VERSION="$VERSION" scripts/make-app.sh
+APP=build/Airtap.app
+ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/Airtap-${VERSION}.zip"
