@@ -65,4 +65,18 @@ final class LogTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "fresh\n")
         XCTAssertEqual(try Data(contentsOf: rotated).count, 2000)
     }
+
+    func testFileSinkRotatesWhileRunning() throws {
+        let url = temporaryLog()
+        let rotated = url.appendingPathExtension("1")
+        defer {
+            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: rotated)
+        }
+        let sink = Log.fileSink(url: url, maxBytes: 20)
+        for line in ["first line", "second line", "third line"] { sink(line) }
+
+        XCTAssertEqual(try String(contentsOf: rotated, encoding: .utf8), "first line\nsecond line\n")
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "third line\n")
+    }
 }

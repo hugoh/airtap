@@ -4,11 +4,22 @@ import Foundation
 enum NTP {
     private static let unixToNtpSeconds: UInt64 = 0x83AA_7E80
 
-    static func now() -> UInt64 {
+    /// Wall-clock time minus `Clock` time, read once. The speaker only needs a steady clock, and it must be the one that
+    /// paces the packets: the wall clock is adjusted now and then, which would eat into the speaker's buffer.
+    private static let clockOffset: UInt64 = {
         var spec = timespec()
         clock_gettime(CLOCK_REALTIME, &spec)
-        let micros = UInt64(spec.tv_nsec) / 1000
-        return (UInt64(spec.tv_sec) + unixToNtpSeconds) << 32 | (micros << 32) / 1_000_000
+        return UInt64(spec.tv_sec) * 1_000_000_000 + UInt64(spec.tv_nsec) &- Clock.nanoseconds()
+    }()
+
+    static func now() -> UInt64 { fromClock(Clock.nanoseconds()) }
+
+    /// The NTP time for a `Clock` reading.
+    static func fromClock(_ nanoseconds: UInt64) -> UInt64 { fromUnix(nanoseconds: nanoseconds &+ clockOffset) }
+
+    static func fromUnix(nanoseconds: UInt64) -> UInt64 {
+        let micros = nanoseconds % 1_000_000_000 / 1000
+        return (nanoseconds / 1_000_000_000 + unixToNtpSeconds) << 32 | (micros << 32) / 1_000_000
     }
 
     static func parts(_ ntp: UInt64) -> (seconds: UInt32, fraction: UInt32) {
@@ -34,6 +45,11 @@ enum RTP {
         packet.appendBigEndian(ntpFraction)
         packet.appendBigEndian(now)
         return packet
+    }
+
+    /// Anyone on the network can reach the control port, but only the speaker may ask for packets.
+    static func isResendRequest(_ packet: Data, from sender: sockaddr_in, speaker: sockaddr_in) -> Bool {
+        sender.sin_addr.s_addr == speaker.sin_addr.s_addr && packet.count >= 8 && packet[packet.startIndex + 1] & 0x7F == 0x55
     }
 
     /// Answers a 32 byte timing request: echoes the sender's transmit time and stamps receive and send with now.

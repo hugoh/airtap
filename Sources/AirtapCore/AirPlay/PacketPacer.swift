@@ -2,7 +2,8 @@ import Foundation
 
 /// Seconds on a clock that keeps running while the Mac sleeps, so a suspended stream shows up as a stall.
 enum Clock {
-    static func now() -> TimeInterval { TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1_000_000_000 }
+    static func nanoseconds() -> UInt64 { clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) }
+    static func now() -> TimeInterval { TimeInterval(nanoseconds()) / 1_000_000_000 }
 }
 
 /// Decides when each fixed-size packet is due, relative to the stream start.
