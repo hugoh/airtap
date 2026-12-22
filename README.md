@@ -47,7 +47,7 @@ Under the Start button, a dot and one line say how the stream is doing:
 | orange | connecting, or reconnecting with the reason |
 | red | it could not start, with the reason |
 
-"Details" expands to three groups: **Connection** (speaker and address, how long pairing and setup took, uptime,
+"Technical details…" opens a window with three groups: **Connection** (speaker and address, how long pairing and setup took, uptime,
 reconnects and the last reason), **Stream** (keep-alive round trip, packets per second, resends, slowest send) and
 **Audio** (buffer against its 150 ms target, gaps, dropped packets, clock-drift fixes, input level and tap rate).
 
@@ -96,10 +96,11 @@ hk check --all             # linters, including SwiftLint
 ./scripts/gen_vectors.py > Tests/AirtapCoreTests/Vectors.swift   # regenerate vectors
 ```
 
-`e2e.py` runs six scenarios against a fake speaker built on pyatv's own crypto: a clean session with a retransmit
-request, a dropped connection, a speaker that goes silent, a speaker that rejects keep-alives, real audio tapped from a
-helper app (`TestTone`), and that app quitting and returning. The last two play a very quiet tone on the Mac for a moment and need an audio device, so
-CI sets `AIRTAP_E2E_CAPTURE=0` to skip them.
+`e2e.py` runs eight scenarios against a fake speaker built on pyatv's own crypto: a clean session with a retransmit
+request, a dropped connection, a speaker that goes silent, a speaker that rejects keep-alives, a speaker that fails
+pairing, real audio tapped from a helper app (`TestTone`), that app quitting and returning, and an outage long enough to
+un-mute the app. The last three play a very quiet tone on the Mac for a moment and need an audio device, so CI sets
+`AIRTAP_E2E_CAPTURE=0` to skip them.
 
 The fake speaker is strict about what real HomePods require, such as answering NTP timing before the stream SETUP completes.
 
@@ -108,7 +109,7 @@ The fake speaker is strict about what real HomePods require, such as answering N
 - IPv4 only; pairing is transient (no PIN, no password-protected speakers).
 - About 2 s latency, normal for AirPlay. Not suitable for video sync.
 - Reconnection restarts the stream; the audio during the gap is lost.
-- Volume is set when a session starts; changing it means restarting the stream.
+- The command line sets the volume once, with `--volume`; the menu bar app can change it while streaming.
 
 ## License
 

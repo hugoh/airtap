@@ -59,6 +59,26 @@ final class BackoffTests: XCTestCase {
     }
 }
 
+final class RebuildRetryPolicyTests: XCTestCase {
+    func testWaitsLongerEachTimeThenGivesUp() {
+        var policy = RebuildRetryPolicy<String>(maxRetries: 3)
+        XCTAssertEqual((0..<5).map { _ in policy.delay(afterFailureIn: "speakers") }, [1, 2, 3, nil, nil])
+    }
+
+    func testAChangeGetsAFullSetOfRetriesEvenAfterGivingUp() {
+        var policy = RebuildRetryPolicy<String>(maxRetries: 2)
+        for _ in 0..<4 { _ = policy.delay(afterFailureIn: "speakers") }
+        XCTAssertEqual((0..<3).map { _ in policy.delay(afterFailureIn: "headphones") }, [1, 2, nil])
+    }
+
+    func testSuccessForgetsEarlierFailures() {
+        var policy = RebuildRetryPolicy<String>(maxRetries: 2)
+        for _ in 0..<3 { _ = policy.delay(afterFailureIn: "speakers") }
+        policy.succeeded()
+        XCTAssertEqual(policy.delay(afterFailureIn: "speakers"), 1)
+    }
+}
+
 final class PowerObserverTests: XCTestCase {
     func testWakeAndSleepReachTheirHandlers() {
         let center = NotificationCenter()

@@ -78,6 +78,15 @@ final class AppCatalogTests: XCTestCase {
         XCTAssertTrue(listed[0].isPlaying)
     }
 
+    func testTheStreamedAppStaysListedAfterItQuits() {
+        let music = ListedApp(bundleID: "com.apple.Music", name: "Music", isPlaying: true)
+        let safari = ListedApp(bundleID: "com.apple.Safari", name: "Safari", isPlaying: false)
+        let kept = AppCatalog.retaining("com.apple.Music", in: [safari], from: [music, safari])
+        XCTAssertEqual(kept, [safari, ListedApp(bundleID: "com.apple.Music", name: "Music", isPlaying: false)])
+        XCTAssertEqual(AppCatalog.retaining("com.apple.Music", in: [music], from: [music]), [music], "no duplicate")
+        XCTAssertEqual(AppCatalog.retaining(nil, in: [safari], from: [music]), [safari], "nothing is kept when nothing streams")
+    }
+
     func testPlayingAppsComeFirstThenAlphabetical() {
         let listed = AppCatalog.listed(
             audio: audio([("com.google.Chrome", false), ("com.apple.Music", false), ("com.electron.pocket-casts.helper", true)]),
@@ -105,6 +114,15 @@ final class SpeakerChoiceTests: XCTestCase {
 
     func testAPickedSpeakerThatDisappearedIsReplaced() {
         XCTAssertEqual(SpeakerChoice.select(saved: nil, available: ["Kitchen"], current: "Bedroom", userChose: true), "Kitchen")
+    }
+
+    func testTheSpeakerBeingStreamedToStaysSelectedAndListedWhenAScanMissesIt() {
+        XCTAssertEqual(SpeakerChoice.select(saved: "Kitchen", available: available, current: "Garage", userChose: false, isStreaming: true), "Garage")
+        let garage = Speaker(name: "Garage", host: "10.0.0.1", port: 7000)
+        let kitchen = Speaker(name: "Kitchen", host: "10.0.0.2", port: 7000)
+        XCTAssertEqual(SpeakerChoice.retaining("Garage", in: [kitchen], from: [garage]), [kitchen, garage])
+        XCTAssertEqual(SpeakerChoice.retaining("Garage", in: [garage], from: [garage]), [garage], "no duplicate")
+        XCTAssertEqual(SpeakerChoice.retaining(nil, in: [kitchen], from: [garage]), [kitchen])
     }
 
     func testNothingAvailableMeansNoSelection() {

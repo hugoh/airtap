@@ -85,12 +85,19 @@ public final class Router {
         return currentFormat
     }
 
-    private static let maxRebuildRetries = 5
+    /// What a rebuild depends on; see `RebuildRetryPolicy`.
+    private struct Situation: Equatable {
+        let processes: Set<AudioObjectID>
+        let clockUID: String?
+        let isMuted: Bool
+    }
+
     private var isMuted = false
     private var isStopped = false
     private let formatLock = NSLock()
     private var currentFormat = AudioStreamBasicDescription()
-    private var rebuildRetries = 0
+    private var retryPolicy = RebuildRetryPolicy<Situation>()
+    private var pendingRetry: DispatchWorkItem?
     private let bundleID: String
     private let sink: (UnsafePointer<AudioBufferList>) -> Void
     private let queue = DispatchQueue(label: "airtap.router")
@@ -160,6 +167,8 @@ public final class Router {
     private func refresh(force: Bool = false) {
         // A retry scheduled before `stop` must not bring the tap, and its mute, back to life.
         guard !isStopped else { return }
+        pendingRetry?.cancel()
+        pendingRetry = nil
         let processes = matchingProcesses()
         let clock = try? defaultOutput()
         let isWaiting = tappedProcesses.isEmpty
@@ -174,26 +183,26 @@ public final class Router {
         do {
             guard let clock else { throw AirPlayError(description: "no default output device") }
             try build(processes: processes, clock: clock)
-            rebuildRetries = 0
+            retryPolicy.succeeded()
             Log.info("capture", "tap rebuilt: \(processes.count) process(es), clock '\(clock.name)', \(Int(format.mSampleRate)) Hz")
             if format.mSampleRate != previousRate { onFormatChange?(format) }
         } catch {
             teardown()
-            retryRebuild(after: error)
+            retryRebuild(after: error, in: Situation(processes: Set(processes), clockUID: clock?.uid, isMuted: isMuted))
         }
     }
 
     /// A rebuild can fail because the new device is not ready at the instant the change is announced, and no further
     /// change event would follow to trigger another attempt.
-    private func retryRebuild(after error: Error) {
-        guard rebuildRetries < Self.maxRebuildRetries else {
+    private func retryRebuild(after error: Error, in situation: Situation) {
+        guard let delay = retryPolicy.delay(afterFailureIn: situation) else {
             Log.info("capture", "could not rebuild the tap, giving up until the next change: \(error)")
             return
         }
-        rebuildRetries += 1
-        let delay = Double(rebuildRetries)
-        Log.info("capture", "could not rebuild the tap (\(error)); retry \(rebuildRetries)/\(Self.maxRebuildRetries) in \(Int(delay)) s")
-        queue.asyncAfter(deadline: .now() + delay) { [weak self] in self?.refresh() }
+        Log.info("capture", "could not rebuild the tap (\(error)); retry \(retryPolicy.retries)/\(retryPolicy.maxRetries) in \(Int(delay)) s")
+        let retry = DispatchWorkItem { [weak self] in self?.refresh() }
+        pendingRetry = retry
+        queue.asyncAfter(deadline: .now() + delay, execute: retry)
     }
 
     private func build(processes: [AudioObjectID], clock: OutputDevice) throws {

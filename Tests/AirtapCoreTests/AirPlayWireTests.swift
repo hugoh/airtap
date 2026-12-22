@@ -111,6 +111,40 @@ final class RTPTests: XCTestCase {
         XCTAssertThrowsError(try RTP.timingResponse(to: Data([1, 2, 3]), receivedSeconds: 0, receivedFraction: 0))
     }
 
+    func testOnlyTheSpeakerCanAskForPacketsAgain() {
+        func address(_ host: String) -> sockaddr_in {
+            var address = sockaddr_in()
+            inet_pton(AF_INET, host, &address.sin_addr)
+            return address
+        }
+        let request = Data([0x80, 0xD5, 0, 1, 0, 10, 0, 2])
+        let speaker = address("10.0.0.2")
+        XCTAssertTrue(RTP.isResendRequest(request, from: speaker, speaker: speaker))
+        XCTAssertFalse(RTP.isResendRequest(request, from: address("10.0.0.9"), speaker: speaker))
+        XCTAssertFalse(RTP.isResendRequest(request.dropLast(), from: speaker, speaker: speaker), "too short")
+        XCTAssertFalse(RTP.isResendRequest(Data([0x80, 0xD4, 0, 1, 0, 10, 0, 2]), from: speaker, speaker: speaker), "another packet type")
+    }
+
+    func testEveryStreamGetsItsOwnKey() {
+        let key = randomKey()
+        XCTAssertEqual(key.count, 32)
+        XCTAssertNotEqual(key, randomKey())
+    }
+
+    func testNtpTimeOfAUnixTime() {
+        let parts = NTP.parts(NTP.fromUnix(nanoseconds: 1_500_000_000))
+        XCTAssertEqual(parts.seconds, 2_208_988_801)
+        XCTAssertEqual(parts.fraction, 0x8000_0000)
+    }
+
+    func testNtpTimeAdvancesWithTheClockThatPacesPackets() {
+        let start = Clock.nanoseconds()
+        let hour: UInt64 = 3600
+        XCTAssertEqual(NTP.fromClock(start + hour * 1_000_000_000) - NTP.fromClock(start), hour << 32, "exactly an hour, whatever the wall clock does")
+        let wall = NTP.fromUnix(nanoseconds: UInt64(Date().timeIntervalSince1970 * 1_000_000_000))
+        XCTAssertEqual(Double(NTP.now() >> 32), Double(wall >> 32), accuracy: 2, "and it starts out as the wall-clock time")
+    }
+
     func testNtpConversionsMatchPyatv() {
         let ntp = UInt64(Vectors.ntpSample)!
         XCTAssertEqual(NTP.toTimestamp(ntp, rate: 44100), UInt64(Vectors.ntpToTs44100)!)
@@ -165,5 +199,24 @@ final class SpeakerMatchTests: XCTestCase {
 
     func testNoMatchIsNil() {
         XCTAssertNil(Speaker.bestMatch(for: "garage", in: speakers))
+    }
+
+    func testAPickedSpeakerIsNeverReplacedByOneWithASimilarName() {
+        let others = speakers.filter { $0.name != "Kitchen" }
+        XCTAssertEqual(Speaker.bestMatch(for: "Kitchen", in: speakers, exactly: true)?.host, "10.0.0.2")
+        XCTAssertNil(Speaker.bestMatch(for: "Kitchen", in: others, exactly: true))
+        XCTAssertEqual(Speaker.bestMatch(for: "Kitchen", in: others)?.name, "Kitchen Display", "the command line still accepts part of a name")
+    }
+
+    func testAPickedSpeakerThatIsAwayIsAnErrorThatNamesIt() {
+        let others = speakers.filter { $0.name != "Kitchen" }
+        let asleep = SpeakerDiscovery.Result(speakers: others, unreachable: ["Kitchen TV", "Kitchen"])
+        XCTAssertThrowsError(try asleep.speaker(named: "Kitchen", exactly: true)) {
+            XCTAssertTrue("\($0)".hasPrefix("'Kitchen' is announced"), "\($0)")
+        }
+        let gone = SpeakerDiscovery.Result(speakers: others, unreachable: ["Kitchen TV"])
+        XCTAssertThrowsError(try gone.speaker(named: "Kitchen", exactly: true)) {
+            XCTAssertTrue("\($0)".hasPrefix("no AirPlay speaker named 'Kitchen'"), "\($0)")
+        }
     }
 }

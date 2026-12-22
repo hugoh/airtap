@@ -28,6 +28,8 @@ public final class AirPlaySender {
     private var remoteControlPort: UInt16 = 0
     private var stopped = false
     private var running = false
+    /// The starting volume has been sent, so later changes go to the speaker directly.
+    private var volumeSent = false
     private var timingActive = false
     private var failure: ((Error) -> Void)?
     private var startTimestamp: UInt64 = 0
@@ -97,7 +99,8 @@ public final class AirPlaySender {
         }
         try openEventChannel(port: eventPort, shared: link.sharedSecret)
 
-        let streamKey = hkdfExpand(salt: "Events-Salt", info: "Events-Write-Encryption-Key", secret: link.sharedSecret)
+        // A key of its own: one shared with the event channel would encrypt two streams with the same nonces.
+        let streamKey = randomKey()
         let stream = AirPlayRequests.stream(controlPort: control.port, key: streamKey, connectionID: rtsp.sessionID)
         let streamResponse = try rtsp.exchange("SETUP", body: ["streams": [stream]])
         guard let granted = (try RTSPSession.plist(streamResponse.body)["streams"] as? [[String: Any]])?.first,
@@ -188,7 +191,7 @@ public final class AirPlaySender {
         try rtsp.exchange("FLUSH", headers: [
             ("Range", "npt=0-"), ("Session", "0"), ("RTP-Info", "seq=\(initialSequence);rtptime=\(Self.latency)"),
         ])
-        try rtsp.exchange("SET_PARAMETER", contentType: "text/parameters", text: "volume: \(Self.decibels(percent: locked { volumePercent }))")
+        try sendStartingVolume(over: rtsp)
 
         spawn("feedback", priority: .utility) { [self] in feedbackLoop(rtsp) }
         // Pacing audio is the one job here that must not wait behind other work.
@@ -196,22 +199,35 @@ public final class AirPlaySender {
         Log.info("stream", "streaming started (volume \(Int(locked { volumePercent }))%)")
     }
 
-    /// Changes the volume mid-stream. Before streaming starts it only sets the volume the stream will begin with.
+    /// Repeats if the volume changed while it was being sent, so the speaker always ends up with the latest one.
+    private func sendStartingVolume(over rtsp: RTSPSession) throws {
+        var sent: Double?
+        while true {
+            let next = locked { () -> Double? in
+                let wanted = Self.decibels(percent: volumePercent)
+                guard wanted != sent else { volumeSent = true; return nil }
+                return wanted
+            }
+            guard let next else { return }
+            try rtsp.exchange("SET_PARAMETER", contentType: "text/parameters", text: "volume: \(next)")
+            sent = next
+        }
+    }
+
+    /// Changes the volume mid-stream, blocking until the speaker answers. Before streaming starts it only sets the
+    /// volume the stream will begin with.
     public func setVolume(percent: Double) {
         let (rtsp, live) = locked { () -> (RTSPSession?, Bool) in
             volumePercent = percent
-            return (self.rtsp, running)
+            return (self.rtsp, running && volumeSent)
         }
         guard live, let rtsp else { return }
         do {
-            try rtsp.exchange("SET_PARAMETER", contentType: "text/parameters", text: "volume: \(Self.decibels(percent: percent))")
+            try rtsp.exchange("SET_PARAMETER", contentType: "text/parameters", text: "volume: \(Self.decibels(percent: percent))", timeout: Self.feedbackTimeout)
         } catch {
             Log.info("stream", "could not change the volume: \(error)")
         }
     }
-
-    /// 0 is the speaker's mute (-144 dB) and 100 is full scale. Anything else, including NaN, stays inside that range.
-    static func decibels(percent: Double) -> Double { percent > 0 ? -30 + min(percent, 100) * 0.3 : -144 }
 
     private func locked<T>(_ body: () -> T) -> T {
         stateLock.lock()
@@ -294,7 +310,8 @@ public final class AirPlaySender {
                 first = false
                 nextSync = now + 1
             }
-            if let (data, from) = control.receive(timeout: max(0.01, nextSync - ProcessInfo.processInfo.systemUptime)) {
+            if let (data, from) = control.receive(timeout: max(0.01, nextSync - ProcessInfo.processInfo.systemUptime)),
+               RTP.isResendRequest(data, from: from, speaker: destination) {
                 resend(request: data, to: from, over: control)
             }
         }
@@ -310,7 +327,6 @@ public final class AirPlaySender {
     }
 
     private func resend(request: Data, to address: sockaddr_in, over control: UDPSocket) {
-        guard request.count >= 8, request[request.startIndex + 1] & 0x7F == 0x55 else { return }
         let base = request.startIndex
         let lost = UInt16(request[base + 4]) << 8 | UInt16(request[base + 5])
         let count = UInt16(request[base + 6]) << 8 | UInt16(request[base + 7])

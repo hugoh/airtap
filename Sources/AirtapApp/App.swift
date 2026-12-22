@@ -54,7 +54,7 @@ final class Model: ObservableObject {
         let file = Log.fileSink(url: Self.logURL, maxBytes: 2 * 1024 * 1024)
         Log.sink = { line in
             file(line)
-            FileHandle.standardError.write(Data((line + "\n").utf8))
+            Log.writeToStandardError(line)
         }
     }
 
@@ -65,10 +65,12 @@ final class Model: ObservableObject {
         Thread.detachNewThread {
             let found = SpeakerDiscovery.discover(timeout: 4)
             DispatchQueue.main.async {
-                self.speakers = found
+                self.speakers = SpeakerChoice.retaining(self.isStreaming ? self.speaker : nil, in: found, from: self.speakers)
                 self.isApplyingSelection = true
                 let saved = UserDefaults.standard.string(forKey: Self.lastSpeakerKey)
-                self.speaker = SpeakerChoice.select(saved: saved, available: found.map(\.name), current: self.speaker, userChose: self.userChoseSpeaker)
+                self.speaker = SpeakerChoice.select(
+                    saved: saved, available: found.map(\.name), current: self.speaker, userChose: self.userChoseSpeaker, isStreaming: self.isStreaming
+                )
                 self.isApplyingSelection = false
                 Log.info("app", "found \(found.count) speakers; selected '\(self.speaker)' (last used: '\(saved ?? "none")')")
                 self.isScanning = false
@@ -81,9 +83,9 @@ final class Model: ObservableObject {
             guard application.activationPolicy != .prohibited, let id = application.bundleIdentifier else { return nil }
             return (RunningApp(bundleID: id, name: application.localizedName ?? id, isRegular: application.activationPolicy == .regular), application.icon)
         }
-        apps = AppCatalog.listed(
-            audio: audioApps(), running: running.map(\.0), excluding: Bundle.main.bundleIdentifier, keeping: isStreaming ? app : nil
-        )
+        let inUse = isStreaming ? app : nil
+        let listed = AppCatalog.listed(audio: audioApps(), running: running.map(\.0), excluding: Bundle.main.bundleIdentifier, keeping: inUse)
+        apps = AppCatalog.retaining(inUse, in: listed, from: apps)
         icons = [:]
         for (app, icon) in running {
             guard let image = icon?.copy() as? NSImage else { continue }
@@ -96,7 +98,7 @@ final class Model: ObservableObject {
         }
         Log.debug("app") { "apps with audio: \(self.apps.map { "\($0.name)\($0.isPlaying ? "*" : "")" }), icons for \(self.icons.count) running apps" }
         // The app that was selected may have stopped making sound; keep it only if it is still listed.
-        if !apps.contains(where: { $0.bundleID == app }) { app = apps.first?.bundleID ?? "" }
+        if !isStreaming, !apps.contains(where: { $0.bundleID == app }) { app = apps.first?.bundleID ?? "" }
     }
 
     func toggle() {
@@ -116,7 +118,7 @@ final class Model: ObservableObject {
             }
             return
         }
-        let session = StreamSession(app: app, speaker: speaker, volume: volume)
+        let session = StreamSession(app: app, speaker: speaker, matchesSpeakerExactly: true, volume: volume)
         session.onState = { state in
             DispatchQueue.main.async { self.show(state) }
         }

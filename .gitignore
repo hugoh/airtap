@@ -1,5 +1,6 @@
 .build/
 build/
+*.profraw
 .venv/
 uv.lock
 .ruff_cache/

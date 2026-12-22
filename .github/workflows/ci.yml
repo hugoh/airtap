@@ -44,7 +44,7 @@ jobs:
     steps:
       - uses: hugoh/gh-workflows/setup@ceb93b2ed38d0534d90ed8c37d7b3cb5bee2493a # v1.43.0
       - run: mise run test:unit
-      # Hosted runners have no audio device or capture permission, so the two tap scenarios are skipped there.
+      # Hosted runners have no audio device or capture permission, so the three tap scenarios are skipped there.
       - run: mise run test:e2e
         env:
           AIRTAP_E2E_CAPTURE: "0"

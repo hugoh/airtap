@@ -13,9 +13,14 @@ public struct Speaker: Equatable, Hashable {
     }
 
     /// The speaker a user most likely means by `query`: an exact name if there is one, otherwise the first name containing it.
-    public static func bestMatch(for query: String, in speakers: [Speaker]) -> Speaker? {
-        speakers.first { $0.name.caseInsensitiveCompare(query) == .orderedSame }
-            ?? speakers.first { $0.name.localizedCaseInsensitiveContains(query) }
+    /// With `exactly`, `query` is a full name picked from a list, and a similar name is a different speaker.
+    public static func bestMatch(for query: String, in speakers: [Speaker], exactly: Bool = false) -> Speaker? {
+        speakers.first { nameMatches($0.name, query, exactly: true) }
+            ?? (exactly ? nil : speakers.first { nameMatches($0.name, query, exactly: false) })
+    }
+
+    static func nameMatches(_ name: String, _ query: String, exactly: Bool) -> Bool {
+        exactly ? name.caseInsensitiveCompare(query) == .orderedSame : name.localizedCaseInsensitiveContains(query)
     }
 
     /// Parses "192.168.1.20:7000", for speakers Bonjour cannot resolve. Names never look like this.
@@ -32,6 +37,15 @@ public enum SpeakerDiscovery {
         public let speakers: [Speaker]
         /// Announced over Bonjour but not answering, usually because the speaker is off or asleep.
         public let unreachable: [String]
+
+        /// The speaker meant by `name`, or an error that says why there is none.
+        func speaker(named name: String, exactly: Bool) throws -> Speaker {
+            if let speaker = Speaker.bestMatch(for: name, in: speakers, exactly: exactly) { return speaker }
+            if let offline = unreachable.first(where: { Speaker.nameMatches($0, name, exactly: exactly) }) {
+                throw AirPlayError(description: "'\(offline)' is announced on the network but not answering (powered off or asleep?)")
+            }
+            throw AirPlayError(description: "no AirPlay speaker named '\(name)' found (saw: \(speakers.map(\.name)))")
+        }
     }
 
     public static func discover(timeout: TimeInterval = 4, matching query: String? = nil) -> [Speaker] {
@@ -39,9 +53,11 @@ public enum SpeakerDiscovery {
     }
 
     /// Browses for AirPlay receivers, blocking the calling thread. Returns early once a speaker named exactly `query`
-    /// resolves, a moment after the first partial match, or when `isCancelled` turns true.
-    public static func discoverDetailed(timeout: TimeInterval = 4, matching query: String? = nil, isCancelled: () -> Bool = { false }) -> Result {
-        let finder = Finder(query: query)
+    /// resolves, a moment after the first partial match (unless only an exact one will do), or when `isCancelled` turns true.
+    public static func discoverDetailed(
+        timeout: TimeInterval = 4, matching query: String? = nil, exactly: Bool = false, isCancelled: () -> Bool = { false }
+    ) -> Result {
+        let finder = Finder(query: query, exactly: exactly)
         finder.run(timeout: timeout, isCancelled: isCancelled)
         let found = Set(finder.speakers.map(\.name))
         return Result(
@@ -70,6 +86,7 @@ private final class Lookup {
 private final class Finder {
     private static let types = ["_raop._tcp", "_airplay._tcp"]
     private let query: String?
+    private let exactly: Bool
     private var connection: DNSServiceRef?
     private var lookups: [Lookup] = []
     private var byName: [String: (speaker: Speaker, isRaop: Bool)] = [:]
@@ -77,7 +94,10 @@ private final class Finder {
     private var ownNames: Set<String> = []
     private let ownAddresses = Finder.interfaceAddresses()
 
-    init(query: String?) { self.query = query }
+    init(query: String?, exactly: Bool) {
+        self.query = query
+        self.exactly = exactly
+    }
 
     var announced: Set<String> { announcedNames.subtracting(ownNames) }
 
@@ -106,8 +126,8 @@ private final class Finder {
     /// An exact name ends the search at once. A partial match waits a second for a better-named speaker to show up.
     private func isSatisfied() -> Bool {
         guard let query else { return false }
-        if speakers.contains(where: { $0.name.caseInsensitiveCompare(query) == .orderedSame }) { return true }
-        guard speakers.contains(where: { $0.name.localizedCaseInsensitiveContains(query) }) else { return false }
+        if Speaker.bestMatch(for: query, in: speakers, exactly: true) != nil { return true }
+        guard !exactly, Speaker.bestMatch(for: query, in: speakers) != nil else { return false }
         let since = firstPartialMatch ?? Date()
         firstPartialMatch = since
         return Date().timeIntervalSince(since) > 1

@@ -4,11 +4,14 @@ import XCTest
 private final class FakeSession: StreamingSession {
     var connectError: Error?
     var blocksConnectUntilStopped = false
+    /// Holds `setVolume` until `releaseVolume`, like a speaker that is slow to answer.
+    var blocksVolume = false
+    private let volumeGate = DispatchSemaphore(value: 0)
     private let unblocked = DispatchSemaphore(value: 0)
     private(set) var isConnecting = false
     private(set) var isStreaming = false
     private(set) var stopCount = 0
-    private(set) var volumes: [Double] = []
+    private var receivedVolumes: [Double] = []
     let initialVolume: Double
     private var onFailure: ((Error) -> Void)?
     private let lock = NSLock()
@@ -17,8 +20,20 @@ private final class FakeSession: StreamingSession {
 
     func setVolume(percent: Double) {
         lock.lock()
-        volumes.append(percent)
+        receivedVolumes.append(percent)
         lock.unlock()
+        if blocksVolume { volumeGate.wait() }
+    }
+
+    var volumes: [Double] {
+        lock.lock()
+        defer { lock.unlock() }
+        return receivedVolumes
+    }
+
+    func releaseVolume() {
+        blocksVolume = false
+        volumeGate.signal()
     }
 
     func connect() throws {
@@ -65,9 +80,9 @@ final class ReconnectingStreamTests: XCTestCase {
     private var nextConnectErrors: [Error?] = []
     private var blockNextConnect = false
 
-    private func makeStream() -> ReconnectingStream {
+    private func makeStream(retryDelay: TimeInterval = 0.02, stableAfter: TimeInterval = 30) -> ReconnectingStream {
         ReconnectingStream(
-            source: Silence(), volume: 30, retryDelay: 0.02,
+            source: Silence(), volume: 30, retryDelay: retryDelay, stableAfter: stableAfter,
             resolve: { _ in Speaker(name: "Test", host: "127.0.0.1", port: 1) },
             makeSession: { [self] _, volume in
                 lock.lock()
@@ -155,11 +170,101 @@ final class ReconnectingStreamTests: XCTestCase {
         waitUntil("first session streams") { sessionCount == 1 && session(0).isStreaming }
 
         stream.setVolume(55)
-        XCTAssertEqual(session(0).volumes, [55])
+        waitUntil("the live session gets the change") { session(0).volumes == [55] }
 
         session(0).failStream()
         waitUntil("second session streams") { sessionCount == 2 && session(1).isStreaming }
         XCTAssertEqual(session(1).initialVolume, 55, "a reconnect must not jump back to the starting volume")
+        stream.stop()
+    }
+
+    func testAVolumeChangeWhileConnectingReachesTheSession() {
+        blockNextConnect = true
+        let stream = makeStream()
+        stream.start()
+        waitUntil("connect is in progress") { sessionCount == 1 && session(0).isConnecting }
+
+        stream.setVolume(55)
+
+        waitUntil("the connecting session gets the change") { session(0).volumes == [55] }
+        stream.stop()
+    }
+
+    func testAVolumeChangeBeforeTheSessionIsReachableIsNotLost() {
+        var stream: ReconnectingStream?
+        let made = FakeSession()
+        let created = ReconnectingStream(
+            source: Silence(), volume: 30, retryDelay: 0.02,
+            resolve: { _ in Speaker(name: "Test", host: "127.0.0.1", port: 1) },
+            makeSession: { _, _ in
+                stream?.setVolume(55)
+                Thread.sleep(forTimeInterval: 0.1)  // the update runs now, while there is no session to tell
+                return made
+            }
+        )
+        stream = created
+        created.start()
+        waitUntil("the session gets the change") { made.volumes == [55] }
+        created.stop()
+        stream = nil
+    }
+
+    func testVolumeChangesDoNotBlockTheCallerAndAreCombined() {
+        let stream = makeStream()
+        stream.start()
+        waitUntil("first session streams") { sessionCount == 1 && session(0).isStreaming }
+        session(0).blocksVolume = true
+        stream.setVolume(40)
+        waitUntil("the speaker is working on the first change") { session(0).volumes == [40] }
+
+        let started = Date()
+        for percent in 41...80 { stream.setVolume(Double(percent)) }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 0.5)
+
+        session(0).releaseVolume()
+        waitUntil("only the latest change follows") { session(0).volumes == [40, 80] }
+        stream.stop()
+    }
+
+    /// Lets each session stream for a moment before it fails, and returns the gaps between one failure and the next session.
+    private func gapsBetweenSessions(_ count: Int, stableAfter: TimeInterval) -> [TimeInterval] {
+        let stream = makeStream(retryDelay: 0.1, stableAfter: stableAfter)
+        stream.start()
+        var gaps: [TimeInterval] = []
+        for index in 0..<count {
+            waitUntil("session \(index) streams") { sessionCount == index + 1 && session(index).isStreaming }
+            Thread.sleep(forTimeInterval: 0.02)
+            let failed = Date()
+            session(index).failStream()
+            waitUntil("session \(index + 1) starts") { sessionCount == index + 2 }
+            gaps.append(Date().timeIntervalSince(failed))
+        }
+        stream.stop()
+        return gaps
+    }
+
+    func testSessionsThatKeepEndingEarlyAreRetriedLessAndLessOften() {
+        let gaps = gapsBetweenSessions(3, stableAfter: 30)
+        XCTAssertGreaterThanOrEqual(gaps[0], 0.09)
+        XCTAssertGreaterThanOrEqual(gaps[1], 0.19)
+        XCTAssertGreaterThanOrEqual(gaps[2], 0.39)
+    }
+
+    func testAStableSessionResetsTheBackoff() {
+        let started = Date()
+        _ = gapsBetweenSessions(5, stableAfter: 0)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2.5, "growing delays would add up to 3.1 s")
+    }
+
+    func testWakingTheMacEndsALongRetryWait() {
+        nextConnectErrors = [AirPlayError(description: "refused")]
+        let stream = makeStream(retryDelay: 60)
+        stream.start()
+        waitUntil("the first attempt failed and the stream is waiting") { sessionCount == 1 && session(0).stopCount == 1 }
+
+        stream.restart(reason: "system woke from sleep")
+
+        waitUntil("the second attempt streams without waiting a minute") { sessionCount == 2 && session(1).isStreaming }
         stream.stop()
     }
 

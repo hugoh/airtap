@@ -40,6 +40,8 @@ public final class ReconnectingStream {
 
     private let source: PCMSource
     private let retryDelay: TimeInterval
+    /// A stream that lasted this long counts as having worked; a shorter one keeps the backoff growing.
+    private let stableAfter: TimeInterval
     private let resolve: Resolve
     private let makeSession: (Speaker, Double) -> StreamingSession
     private var volume: Double
@@ -48,6 +50,9 @@ public final class ReconnectingStream {
     private var stopped = false
     private var finished = false
     private var restartReason: String?
+    private var retryNow = false
+    private var volumeUpdatePending = false
+    private let volumeQueue = DispatchQueue(label: "airtap.volume", qos: .userInitiated)
     private var current: StreamingSession?
     private var stateHandler: ((State) -> Void)?
     private var speaker: Speaker?
@@ -75,10 +80,14 @@ public final class ReconnectingStream {
         }
     }
 
-    init(source: PCMSource, volume: Double, retryDelay: TimeInterval, resolve: @escaping Resolve, makeSession: @escaping (Speaker, Double) -> StreamingSession) {
+    init(
+        source: PCMSource, volume: Double, retryDelay: TimeInterval, stableAfter: TimeInterval = 30,
+        resolve: @escaping Resolve, makeSession: @escaping (Speaker, Double) -> StreamingSession
+    ) {
         self.source = source
         self.volume = volume
         self.retryDelay = retryDelay
+        self.stableAfter = stableAfter
         self.resolve = resolve
         self.makeSession = makeSession
     }
@@ -109,20 +118,38 @@ public final class ReconnectingStream {
         condition.unlock()
     }
 
-    /// Applies to the stream now and to every session that replaces it.
+    /// Applies to the current session, even one still connecting, and to every session that replaces it. Returns at once:
+    /// telling the speaker can take seconds, and changes made meanwhile are combined into one update with the latest value.
     public func setVolume(_ percent: Double) {
-        let session = locked { () -> StreamingSession? in
+        let isScheduled = locked { () -> Bool in
             volume = percent
-            return connectedSince == nil ? nil : current
+            defer { volumeUpdatePending = true }
+            return volumeUpdatePending
         }
-        session?.setVolume(percent: percent)
+        if !isScheduled { sendLatestVolume() }
     }
 
-    /// Drops the current session and connects again, e.g. after the Mac wakes from sleep.
-    /// Requests that arrive before the reconnect happens are satisfied by that one reconnect.
+    /// Always from the one queue, so an older value never overtakes a newer one.
+    private func sendLatestVolume() {
+        volumeQueue.async { [self] in
+            let (session, latest) = locked { () -> (StreamingSession?, Double) in
+                volumeUpdatePending = false
+                return (current, volume)
+            }
+            session?.setVolume(percent: latest)
+        }
+    }
+
+    /// Drops the current session and connects again, e.g. after the Mac wakes from sleep. If the stream is waiting to
+    /// retry, it does so now. Requests that arrive before the reconnect happens are satisfied by that one reconnect.
     public func restart(reason: String) {
+        requestRestart(reason: reason, retryNow: true)
+    }
+
+    private func requestRestart(reason: String, retryNow: Bool) {
         condition.lock()
         if restartReason == nil { restartReason = reason }
+        if retryNow { self.retryNow = true }
         condition.broadcast()
         condition.unlock()
     }
@@ -136,21 +163,29 @@ public final class ReconnectingStream {
         var backoff = retryDelay
         while !isStopped {
             publish(.connecting)
-            locked { restartReason = nil }
+            locked {
+                restartReason = nil
+                retryNow = false
+            }
             var session: StreamingSession?
             do {
                 let speaker = try resolve { [self] in isStopped }
-                let candidate = makeSession(speaker, locked { volume })
+                let startingVolume = locked { volume }
+                let candidate = makeSession(speaker, startingVolume)
                 session = candidate
                 guard adopt(candidate) else { break }
+                // A change made before the session was adopted could not reach it.
+                if locked({ volume }) != startingVolume { sendLatestVolume() }
                 try candidate.connect()
-                try candidate.startStreaming(source: source) { [self] error in restart(reason: "stream failed: \(error)") }
+                try candidate.startStreaming(source: source) { [self] error in
+                    requestRestart(reason: "stream failed: \(error)", retryNow: false)
+                }
                 locked {
                     self.speaker = speaker
                     connectedSince = Date()
                 }
+                let started = Clock.now()
                 publish(.streaming(speaker.name))
-                backoff = retryDelay
                 let reason = waitForRestartRequest()
                 locked { connectedSince = nil }
                 release(candidate)
@@ -158,15 +193,16 @@ public final class ReconnectingStream {
                 noteReconnect(reason)
                 Log.info("session", "restarting: \(reason)")
                 publish(.reconnecting(reason))
-                pause(retryDelay)
+                // Another device may have taken the speaker; coming straight back every time would fight over it.
+                if Clock.now() - started >= stableAfter { backoff = retryDelay }
+                backoff = pause(beforeRetryAfter: backoff)
             } catch {
                 if let session { release(session) }
                 if isStopped { break }
                 noteReconnect("\(error)")
                 Log.info("session", "could not stream: \(error)")
                 publish(.reconnecting("\(error)"))
-                pause(backoff)
-                backoff = Self.nextBackoff(after: backoff, base: retryDelay)
+                backoff = pause(beforeRetryAfter: backoff)
             }
         }
         condition.lock()
@@ -198,19 +234,24 @@ public final class ReconnectingStream {
         session.stop()
     }
 
-    /// Returns the reason to restart, or nil when the stream was stopped.
+    /// Returns the reason to restart, or nil when the stream was stopped. The request is served by the restart itself, so
+    /// only one that arrives later shortens the pause that follows.
     private func waitForRestartRequest() -> String? {
         condition.lock()
         defer { condition.unlock() }
         while restartReason == nil, !stopped { condition.wait() }
+        retryNow = false
         return stopped ? nil : restartReason
     }
 
-    private func pause(_ seconds: TimeInterval) {
-        let deadline = Date().addingTimeInterval(seconds)
+    /// Waits before the next attempt and returns the backoff for the one after it. `restart` ends the wait, and since
+    /// something changed (the Mac woke up), the backoff starts over.
+    private func pause(beforeRetryAfter backoff: TimeInterval) -> TimeInterval {
+        let deadline = Date().addingTimeInterval(backoff)
         condition.lock()
-        while !stopped, condition.wait(until: deadline) {}
-        condition.unlock()
+        defer { condition.unlock() }
+        while !stopped, !retryNow, condition.wait(until: deadline) {}
+        return retryNow ? retryDelay : Self.nextBackoff(after: backoff, base: retryDelay)
     }
 
     private func publish(_ state: State) {

@@ -22,7 +22,7 @@ struct HealthReporter {
         }
         window.record(
             HealthSample(
-                gaps: feed.underruns, dropped: sender.packetsDropped, resends: sender.retransmitRequests,
+                gaps: feed.underruns, dropped: sender.packetsDropped, resends: sender.retransmitPacketsServed,
                 keepAliveFailures: sender.feedbackFailed, latenessMilliseconds: Int(sender.maxLateMilliseconds)
             ),
             at: now

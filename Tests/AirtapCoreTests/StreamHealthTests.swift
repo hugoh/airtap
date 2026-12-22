@@ -181,6 +181,17 @@ final class HealthReporterTests: XCTestCase {
         XCTAssertEqual(health.droppedLastMinute, 1)
     }
 
+    func testResendsCountPacketsNotRequests() throws {
+        var reporter = HealthReporter(speakerName: "Kitchen")
+        _ = reporter.report(connection: connection(packets: 125), feed: feed, inputLevel: 0.2, sampleRate: 48000, now: 0)
+        var burst = connection(packets: 250)
+        burst.sender?.retransmitRequests = 1
+        burst.sender?.retransmitPacketsServed = 100
+        let health = try XCTUnwrap(reporter.report(connection: burst, feed: feed, inputLevel: 0.2, sampleRate: 48000, now: 1))
+        XCTAssertEqual(health.resendsLastMinute, 100)
+        XCTAssertEqual(health.assessment.problems, ["100 packets lost on the network and resent"])
+    }
+
     func testTheAppCountsAsSilentOnlyAfterTenQuietSeconds() throws {
         var reporter = HealthReporter(speakerName: "Kitchen")
         var health: StreamHealth?

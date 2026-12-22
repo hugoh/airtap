@@ -56,6 +56,12 @@ public enum AppCatalog {
             .sorted { ($0.isPlaying ? 0 : 1, $0.name.lowercased()) < ($1.isPlaying ? 0 : 1, $1.name.lowercased()) }
     }
 
+    /// The app being streamed stays in the list, as it was last seen, even after it quit: the stream waits for its return.
+    public static func retaining(_ inUse: String?, in apps: [ListedApp], from previous: [ListedApp]) -> [ListedApp] {
+        guard let inUse, !apps.contains(where: { $0.bundleID == inUse }), let last = previous.first(where: { $0.bundleID == inUse }) else { return apps }
+        return apps + [ListedApp(bundleID: last.bundleID, name: last.name, isPlaying: false)]
+    }
+
     /// The app whose bundle id is the longest prefix of the process's, on a dot boundary.
     private static func owner(of processID: String, in running: [RunningApp]) -> RunningApp? {
         running
@@ -65,9 +71,17 @@ public enum AppCatalog {
 }
 
 public enum SpeakerChoice {
-    /// What to have selected after a scan: the user's own pick this session if it is still there, else the speaker
-    /// used last time if it showed up, else whatever was selected, else the first one found.
-    public static func select(saved: String?, available: [String], current: String, userChose: Bool) -> String {
+    /// The speaker being streamed to stays in the list even when a scan misses it, so the menu keeps showing it.
+    public static func retaining(_ inUse: String?, in speakers: [Speaker], from previous: [Speaker]) -> [Speaker] {
+        guard let inUse, !speakers.contains(where: { $0.name == inUse }), let last = previous.first(where: { $0.name == inUse }) else { return speakers }
+        return speakers + [last]
+    }
+
+    /// What to have selected after a scan: the speaker being streamed to, whatever the scan found, else the user's own
+    /// pick this session if it is still there, else the speaker used last time if it showed up, else whatever was
+    /// selected, else the first one found.
+    public static func select(saved: String?, available: [String], current: String, userChose: Bool, isStreaming: Bool = false) -> String {
+        if isStreaming { return current }
         if userChose, available.contains(current) { return current }
         if let saved, available.contains(saved) { return saved }
         if available.contains(current) { return current }

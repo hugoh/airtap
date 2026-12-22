@@ -23,6 +23,7 @@ public final class StreamSession {
 
     private let app: String
     private let speakerName: String
+    private let matchesSpeakerExactly: Bool
     private var volume: Double
     private let tap = TapFeed()
     private var router: Router?
@@ -30,9 +31,12 @@ public final class StreamSession {
     private var meter: DispatchSourceTimer?
     private var powerObserver: PowerObserver?
 
-    public init(app: String, speaker: String, volume: Double = 30) {
+    /// `speaker` may be part of a name, unless `matchesSpeakerExactly` says it is a full one picked from a list. Then
+    /// the audio never goes to another speaker with a similar name while the chosen one is away.
+    public init(app: String, speaker: String, matchesSpeakerExactly: Bool = false, volume: Double = 30) {
         self.app = app
         speakerName = speaker
+        self.matchesSpeakerExactly = matchesSpeakerExactly
         self.volume = volume
     }
 
@@ -56,8 +60,8 @@ public final class StreamSession {
         self.router = router
         Log.info("capture", "tapping '\(app)' at \(Int(format.mSampleRate)) Hz")
 
-        let stream = ReconnectingStream(source: feed, volume: volume) { [speakerName] isCancelled in
-            try Self.resolve(speakerName, isCancelled: isCancelled)
+        let stream = ReconnectingStream(source: feed, volume: volume) { [speakerName, matchesSpeakerExactly] isCancelled in
+            try Self.resolve(speakerName, exactly: matchesSpeakerExactly, isCancelled: isCancelled)
         }
         stream.onState = onState
         self.stream = stream
@@ -68,7 +72,7 @@ public final class StreamSession {
                 stream?.restart(reason: "system woke from sleep")
             }
         )
-        startMeter(stream: stream, feed: feed, sampleRate: Int(format.mSampleRate), router: router)
+        startMeter(stream: stream, feed: feed, router: router)
         stream.start()
     }
 
@@ -88,29 +92,27 @@ public final class StreamSession {
         Log.info("session", "stopped")
     }
 
-    private static func resolve(_ name: String, isCancelled: () -> Bool) throws -> Speaker {
+    private static func resolve(_ name: String, exactly: Bool, isCancelled: () -> Bool) throws -> Speaker {
         if let direct = Speaker(address: name) { return direct }
-        let result = SpeakerDiscovery.discoverDetailed(timeout: 10, matching: name, isCancelled: isCancelled)
-        if let speaker = Speaker.bestMatch(for: name, in: result.speakers) {
-            let candidates = result.speakers.filter { $0.name.localizedCaseInsensitiveContains(name) }
-            if candidates.count > 1 { Log.info("session", "'\(name)' matches \(candidates.map(\.name)); using '\(speaker.name)'") }
-            return speaker
-        }
-        if let offline = result.unreachable.first(where: { $0.localizedCaseInsensitiveContains(name) }) {
-            throw AirPlayError(description: "'\(offline)' is announced on the network but not answering (powered off or asleep?)")
-        }
-        throw AirPlayError(description: "no AirPlay speaker named '\(name)' found (saw: \(result.speakers.map(\.name)))")
+        let result = SpeakerDiscovery.discoverDetailed(timeout: 10, matching: name, exactly: exactly, isCancelled: isCancelled)
+        let speaker = try result.speaker(named: name, exactly: exactly)
+        let candidates = result.speakers.filter { Speaker.nameMatches($0.name, name, exactly: exactly) }
+        if candidates.count > 1 { Log.info("session", "'\(name)' matches \(candidates.map(\.name)); using '\(speaker.name)'") }
+        return speaker
     }
 
     // MARK: Diagnostics
 
-    private func startMeter(stream: ReconnectingStream, feed: PCMFeed, sampleRate: Int, router: Router) {
+    private func startMeter(stream: ReconnectingStream, feed: PCMFeed, router: Router) {
         let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "airtap.health"))
         timer.schedule(deadline: .now() + 1, repeating: 1)
         let tap = tap
         var reporter = HealthReporter(speakerName: speakerName)
         var mute = MutePolicy()
+        var sampleRate = Int(router.format.mSampleRate)
         timer.setEventHandler { [weak self, weak router] in
+            // A rebuilt tap can run at another rate, for example after the output device changed.
+            if let router { sampleRate = Int(router.format.mSampleRate) }
             let level = tap.peak
             tap.peak = 0
             Log.debug("capture") { String(format: "input level %.3f", level) }
