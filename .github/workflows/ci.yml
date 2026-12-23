@@ -30,8 +30,8 @@ jobs:
     # SwiftLint needs SourceKit, which the macOS runners ship.
     runs-on: macos-latest
     steps:
-      - uses: hugoh/gh-workflows/setup@ceb93b2ed38d0534d90ed8c37d7b3cb5bee2493a # v1.43.0
-      - uses: hugoh/gh-workflows/hk-check@ceb93b2ed38d0534d90ed8c37d7b3cb5bee2493a # v1.43.0
+      - uses: hugoh/gh-workflows/setup@efe520da042a5a062a4c4c0010ccdcf4193e91f7 # v1.50.1
+      - uses: hugoh/gh-workflows/hk-check@efe520da042a5a062a4c4c0010ccdcf4193e91f7 # v1.50.1
         env:
           PINACT_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -42,7 +42,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: hugoh/gh-workflows/setup@ceb93b2ed38d0534d90ed8c37d7b3cb5bee2493a # v1.43.0
+      - uses: hugoh/gh-workflows/setup@efe520da042a5a062a4c4c0010ccdcf4193e91f7 # v1.50.1
       - run: mise run test:unit
       # Hosted runners have no audio device or capture permission, so the three tap scenarios are skipped there.
       - run: mise run test:e2e
@@ -82,7 +82,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: hugoh/gh-workflows/setup@aceb15929f588b05dbcb240cd49b118522df1ee2 # v1.48.0
+      - uses: hugoh/gh-workflows/setup@efe520da042a5a062a4c4c0010ccdcf4193e91f7 # v1.50.1
       - name: Update Homebrew tap
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
