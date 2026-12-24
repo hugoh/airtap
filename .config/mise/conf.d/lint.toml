@@ -1,7 +1,7 @@
 # Tools that only lint. Separate from mise.toml, so that ci.yml can tell that a new
 # version of one can't affect the slow jobs.
 [tools]
-jactionlint = "2.7.1"
+arbitre = "3.1.0"
 pinact = "5.0.2"
 biome = "2.6.11"
 ghalint = "1.6.0"
