@@ -21,22 +21,63 @@ on: # yamllint disable-line rule:truthy
         options: [auto, patch, minor, major]
 
 jobs:
+  # The tests need a macOS runner, which can take a while to get: a PR that only
+  # touches docs or lint tools skips them.
+  changes:
+    timeout-minutes: 2
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ github.event_name != 'pull_request' || steps.filter.outputs.code }}
+    steps:
+      - id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          predicate-quantifier: every
+          filters: |
+            code:
+              - '**'
+              - '!*.md'
+              - '!hk.pkl'
+              - '!.config/mise/conf.d/lint.toml'
+              - '!.{gitleaks,rumdl,ryl,typos}.toml'
+              - '!biome.json'
+              - '!.swiftlint.yml'
+              - '!.renovaterc.json'
+              - '!.github/workflows/semantic-pr.yml'
+
   lint:
     timeout-minutes: 15
     permissions:
       contents: read
       packages: read
       statuses: write
-    # SwiftLint needs SourceKit, which the macOS runners ship.
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: hugoh/gh-workflows/setup@efe520da042a5a062a4c4c0010ccdcf4193e91f7 # v1.50.1
       - uses: hugoh/gh-workflows/hk-check@efe520da042a5a062a4c4c0010ccdcf4193e91f7 # v1.50.1
         env:
           PINACT_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  swiftlint:
+    name: SwiftLint
+    runs-on: ubuntu-latest
+    container: ghcr.io/realm/swiftlint:0.65.1@sha256:f47e083201e47a136cda5ae847595bfe00226c444ca226fa74fa5dc648a9b057
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: swiftlint lint --strict
+
   test:
     name: Tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: macos-latest
     timeout-minutes: 20
     permissions:
@@ -51,7 +92,7 @@ jobs:
 
   ci-gate:
     if: always()
-    needs: [lint, test]
+    needs: [changes, lint, swiftlint, test]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}
@@ -59,6 +100,7 @@ jobs:
       - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
         with:
           jobs: ${{ toJSON(needs) }}
+          allowed-skips: test
 
   release:
     needs: ci-gate

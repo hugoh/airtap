@@ -22,7 +22,9 @@ local linters = (common) {
         check = "ty check --python .venv {{ files }}"
         depends = List("uv-sync")
     }
+    // SwiftLint needs SourceKit: on Linux, ci.yml runs it in its own container
     ["swiftlint"] = new Step {
+        condition = "exec_ok('command -v swiftlint')"
         glob = List("**/*.swift")
         check = "swiftlint lint --strict --quiet --force-exclude {{ files }}"
         fix = "swiftlint lint --fix --quiet --force-exclude {{ files }}"
