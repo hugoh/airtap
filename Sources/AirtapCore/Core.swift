@@ -239,9 +239,6 @@ public final class Router {
         var formatSize = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
         var tapFormat = AudioStreamBasicDescription()
         try Self.check(AudioObjectGetPropertyData(tap, &formatAddress, 0, nil, &formatSize, &tapFormat), "read tap format")
-        formatLock.lock()
-        currentFormat = tapFormat
-        formatLock.unlock()
 
         let tapEntry: [String: Any] = [
             kAudioSubTapUIDKey: tapDescription.uuid.uuidString,
@@ -269,6 +266,10 @@ public final class Router {
             teardown()
             throw error
         }
+        // Only once the device runs: `refresh` compares rates across attempts, so a failed one must not count as the change.
+        formatLock.lock()
+        currentFormat = tapFormat
+        formatLock.unlock()
         tappedProcesses = Set(processes)
         clockUID = clock.uid
     }
