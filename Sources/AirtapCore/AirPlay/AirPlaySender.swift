@@ -327,7 +327,7 @@ public final class AirPlaySender {
 
     private func logStats() {
         let snapshot = statsStore.takeSnapshot()
-        let (source, rtpTime) = locked { (source, rtpHead) }
+        let (source, rtpTime) = locked { (self.source, rtpHead) }
         Log.debug("stats") { "\(snapshot.summary(rtpTime: rtpTime)) \(source?.debugSummary ?? "")" }
     }
 
