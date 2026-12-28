@@ -26,6 +26,8 @@ swift build -c release
 
 App names and speaker names are case-insensitive substrings.
 
+Apps such as Albums play Apple Music through a macOS service; airtap captures that service together with the app.
+
 Install with Homebrew: `brew install hugoh/tap/airtap` (CLI) or `brew install --cask hugoh/tap/airtap` (menu bar app).
 
 Menu bar app: `scripts/make-app.sh` (or `mise run app`) builds `build/Airtap.app`. On first run macOS asks for

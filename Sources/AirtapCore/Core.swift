@@ -1,3 +1,4 @@
+import AppKit
 import CoreAudio
 import Foundation
 
@@ -36,6 +37,28 @@ private func string(_ object: AudioObjectID, _ selector: AudioObjectPropertySele
     return value.takeRetainedValue() as String
 }
 
+private typealias ResponsiblePID = @convention(c) (pid_t) -> pid_t
+
+/// Private API, looked up at run time: without it the music player service is still listed under its own name.
+private let responsiblePID: ResponsiblePID? = {
+    let defaultHandle = UnsafeMutableRawPointer(bitPattern: -2)
+    return dlsym(defaultHandle, "responsibility_get_pid_responsible_for_pid").map { unsafeBitCast($0, to: ResponsiblePID.self) }
+}()
+
+private func responsibleApp(of process: AudioObjectID) -> String? {
+    var addr = address(kAudioProcessPropertyPID)
+    var pid: pid_t = 0
+    var size = UInt32(MemoryLayout<pid_t>.size)
+    guard AudioObjectGetPropertyData(process, &addr, 0, nil, &size, &pid) == noErr, let owner = responsiblePID?(pid), owner > 0 else { return nil }
+    return NSRunningApplication(processIdentifier: owner)?.bundleIdentifier
+}
+
+private func audioProcessID(_ process: AudioObjectID) -> String {
+    let bundleID = string(process, kAudioProcessPropertyBundleID)
+    guard bundleID == AppCatalog.musicPlayerService.bundleID else { return bundleID }
+    return AppCatalog.audioProcessID(bundleID: bundleID, responsibleApp: responsibleApp(of: process))
+}
+
 private func hasOutput(_ device: AudioObjectID) -> Bool {
     var addr = address(kAudioDevicePropertyStreams, scope: kAudioObjectPropertyScopeOutput)
     var size: UInt32 = 0
@@ -58,7 +81,7 @@ private func isRunningOutput(_ process: AudioObjectID) -> Bool {
 public func audioApps() -> [AudioApp] {
     var playing: [String: Bool] = [:]
     for process in objectIDs(system, kAudioHardwarePropertyProcessObjectList) {
-        let bundleID = string(process, kAudioProcessPropertyBundleID)
+        let bundleID = audioProcessID(process)
         if !bundleID.isEmpty { playing[bundleID] = (playing[bundleID] ?? false) || isRunningOutput(process) }
     }
     return playing.keys.sorted().map { AudioApp(bundleID: $0, isPlaying: playing[$0] ?? false) }
@@ -159,7 +182,7 @@ public final class Router {
 
     private func matchingProcesses() -> [AudioObjectID] {
         let processes = objectIDs(system, kAudioHardwarePropertyProcessObjectList)
-        let bundleIDs = processes.map { string($0, kAudioProcessPropertyBundleID) }
+        let bundleIDs = processes.map(audioProcessID)
         return BundleMatch.indices(of: bundleIDs, matching: bundleID).map { processes[$0] }
     }
 
