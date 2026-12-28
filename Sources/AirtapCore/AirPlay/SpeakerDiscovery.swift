@@ -52,6 +52,11 @@ public enum SpeakerDiscovery {
         discoverDetailed(timeout: timeout, matching: query).speakers
     }
 
+    static func failureMessage(_ action: String, _ error: DNSServiceErrorType) -> String {
+        let hint = error == kDNSServiceErr_PolicyDenied ? "; allow it in System Settings > Privacy & Security > Local Network" : ""
+        return "could not \(action) (DNS-SD error \(error)\(hint))"
+    }
+
     /// Browses for AirPlay receivers, blocking the calling thread. Returns early once a speaker named exactly `query`
     /// resolves, a moment after the first partial match (unless only an exact one will do), or when `isCancelled` turns true.
     public static func discoverDetailed(
@@ -142,7 +147,8 @@ private final class Finder {
         let context = Unmanaged.passUnretained(self).toOpaque()
         for type in Self.types {
             var operation: DNSServiceRef? = connection
-            DNSServiceBrowse(&operation, DNSServiceFlags(kDNSServiceFlagsShareConnection), 0, type, "local.", browseReply, context)
+            let error = DNSServiceBrowse(&operation, DNSServiceFlags(kDNSServiceFlagsShareConnection), 0, type, "local.", browseReply, context)
+            _ = succeeded(error, "browse for \(type)")
         }
 
         let deadline = Date().addingTimeInterval(timeout)
@@ -189,21 +195,28 @@ private final class Finder {
     }
 }
 
+/// Logs a failure, which would otherwise look like there being no speakers.
+private func succeeded(_ error: DNSServiceErrorType, _ action: String) -> Bool {
+    if error == kDNSServiceErr_NoError { return true }
+    Log.info("discovery", SpeakerDiscovery.failureMessage(action, error))
+    return false
+}
+
 private let browseReply: DNSServiceBrowseReply = { _, flags, interface, error, name, type, domain, context in
-    guard error == kDNSServiceErr_NoError, flags & DNSServiceFlags(kDNSServiceFlagsAdd) != 0, let name, let type, let domain, let context else { return }
+    guard succeeded(error, "browse for speakers"), flags & DNSServiceFlags(kDNSServiceFlagsAdd) != 0, let name, let type, let domain, let context else { return }
     Unmanaged<Finder>.fromOpaque(context).takeUnretainedValue()
         .found(name: String(cString: name), type: String(cString: type), domain: String(cString: domain), interface: interface)
 }
 
 private let resolveReply: DNSServiceResolveReply = { _, _, interface, error, _, host, port, _, _, context in
-    guard error == kDNSServiceErr_NoError, let host, let context else { return }
+    guard succeeded(error, "resolve a speaker"), let host, let context else { return }
     let lookup = Unmanaged<Lookup>.fromOpaque(context).takeUnretainedValue()
     lookup.port = UInt16(bigEndian: port)
     lookup.finder.resolved(lookup, host: String(cString: host), interface: interface)
 }
 
 private let addressReply: DNSServiceGetAddrInfoReply = { _, _, _, error, _, address, _, context in
-    guard error == kDNSServiceErr_NoError, let address, let context, address.pointee.sa_family == sa_family_t(AF_INET) else { return }
+    guard succeeded(error, "look up a speaker's address"), let address, let context, address.pointee.sa_family == sa_family_t(AF_INET) else { return }
     var source = address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
     var text = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
     inet_ntop(AF_INET, &source, &text, socklen_t(INET_ADDRSTRLEN))
