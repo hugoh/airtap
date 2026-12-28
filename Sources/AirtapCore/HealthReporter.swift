@@ -5,13 +5,10 @@ struct HealthReporter {
     private static let silenceSeconds = 10
     private static let silentLevel: Float = 0.0005
 
-    let speakerName: String
     private(set) var ticks = 0
     private var window = HealthWindow()
     private var previousPackets = 0
     private var silentFor = 0
-
-    init(speakerName: String) { self.speakerName = speakerName }
 
     mutating func report(connection: ReconnectingStream.Connection, feed: FeedStats, inputLevel: Float, sampleRate: Int, now: TimeInterval) -> StreamHealth? {
         ticks += 1

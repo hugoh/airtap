@@ -18,7 +18,7 @@ enum AirPlayPairing {
         guard let salt = challenge[TLV8.salt], let serverKey = challenge[TLV8.publicKey] else {
             throw AirPlayError(description: "pairing response missing salt or public key")
         }
-        var srp = SRPClient(privateKey: Data((0..<32).map { _ in UInt8.random(in: 0...255) }), user: "Pair-Setup", pin: "3939")
+        var srp = SRPClient(privateKey: randomKey(), user: "Pair-Setup", pin: "3939")
         let result = try srp.process(serverPublic: serverKey, salt: salt)
         let second = try link.request(
             method: "POST", uri: "/pair-setup", headers: headers,

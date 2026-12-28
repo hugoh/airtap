@@ -119,7 +119,7 @@ public final class StreamSession {
         let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "airtap.health"))
         timer.schedule(deadline: .now() + 1, repeating: 1)
         let tap = tap
-        var reporter = HealthReporter(speakerName: speakerName)
+        var reporter = HealthReporter()
         var mute = MutePolicy()
         var sampleRate = Int(router.format.mSampleRate)
         timer.setEventHandler { [weak self, weak router] in
