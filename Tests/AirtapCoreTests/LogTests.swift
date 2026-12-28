@@ -35,6 +35,11 @@ final class LogTests: XCTestCase {
         XCTAssertEqual(lines.count, 1)
     }
 
+    func testDatedLinesSayWhenTheyWereWritten() throws {
+        let zone = try XCTUnwrap(TimeZone(secondsFromGMT: 3600))
+        XCTAssertEqual(Log.dated("[session] connected", at: Date(timeIntervalSince1970: 0), in: zone), "1970-01-01 01:00:00 +0100 [session] connected")
+    }
+
     private func temporaryLog() -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("airtap-test-\(UUID().uuidString).log")
     }

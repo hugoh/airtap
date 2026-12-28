@@ -53,7 +53,7 @@ final class Model: ObservableObject {
     init() {
         let file = Log.fileSink(url: Self.logURL, maxBytes: 2 * 1024 * 1024)
         Log.sink = { line in
-            file(line)
+            file(Log.dated(line))
             Log.writeToStandardError(line)
         }
     }

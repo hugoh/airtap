@@ -31,8 +31,8 @@ Apps such as Albums play Apple Music through a macOS service; airtap captures th
 Install with Homebrew: `brew install hugoh/tap/airtap` (CLI) or `brew install --cask hugoh/tap/airtap` (menu bar app).
 
 Menu bar app: `scripts/make-app.sh` (or `mise run app`) builds `build/Airtap.app`. On first run macOS asks for
-System Audio Recording and Local Network access. Its log is `~/Library/Logs/airtap.log` (appended across runs, rotated
-at 2 MB); the menu has a debug toggle.
+System Audio Recording and Local Network access. Its log is `~/Library/Logs/airtap.log` (dated lines, appended across
+runs, rotated at 2 MB); the menu has a debug toggle.
 
 The bundle is ad-hoc signed by default, so macOS asks for those permissions again after every rebuild. To keep them,
 create a code-signing certificate (Keychain Access → Certificate Assistant → Create a Certificate → Code Signing) and

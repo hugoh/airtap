@@ -43,6 +43,15 @@ public enum Log {
         }
     }
 
+    /// For a log that outlives the run, where seconds since the start do not say when something happened.
+    public static func dated(_ line: String, at date: Date = Date(), in timeZone: TimeZone = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss Z"
+        return "\(formatter.string(from: date)) \(line)"
+    }
+
     public static func writeToStandardError(_ line: String) {
         try? FileHandle.standardError.write(contentsOf: Data((line + "\n").utf8))
     }
