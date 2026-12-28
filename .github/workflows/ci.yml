@@ -78,7 +78,7 @@ jobs:
     name: Tests
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 20
     permissions:
       contents: read
@@ -112,7 +112,7 @@ jobs:
       attestations: write
     with:
       bump: ${{ inputs.bump_type || 'auto' }}
-      runs-on: macos-latest
+      runs-on: xcode-27
       package-command: mise run package
       package-artifacts: dist/*
 
