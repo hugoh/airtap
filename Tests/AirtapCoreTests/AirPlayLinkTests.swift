@@ -93,6 +93,17 @@ final class AirPlayLinkTests: XCTestCase {
         XCTAssertThrowsError(try strict.exchange("RECORD", timeout: 2))
     }
 
+    func testOnlyRunningOutOfTimeIsMarkedAsATimeout() throws {
+        let server = try silentServer()
+        defer { close(server.descriptor) }
+        let connection = try TCPConnection(host: "127.0.0.1", port: server.port)
+        XCTAssertThrowsError(try connection.receive(timeout: 0.05)) { XCTAssertEqual(($0 as? NetworkError)?.isTimeout, true) }
+        connection.close()
+        XCTAssertThrowsError(try connection.receive(timeout: 0.05)) { XCTAssertEqual(($0 as? NetworkError)?.isTimeout, false) }
+        errno = ETIMEDOUT
+        XCTAssertFalse(NetworkError.posix("send").isTimeout, "the kernel gave up on the connection, so waiting longer is no use")
+    }
+
     func testOnlyTransientSendErrorsAreMarkedTransient() {
         errno = ENOBUFS
         XCTAssertTrue(NetworkError.posix("udp send").isTransient)

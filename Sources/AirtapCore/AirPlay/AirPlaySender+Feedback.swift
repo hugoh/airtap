@@ -27,7 +27,7 @@ extension AirPlaySender {
                 statsStore.update { $0.feedbackFailed += 1 }
                 guard isRunning else { return }
                 Log.info("feedback", "keep-alive failed (\(failures)/3): \(error)")
-                let isTimeout = (error as? NetworkError)?.description.hasPrefix("timed out") ?? false
+                let isTimeout = (error as? NetworkError)?.isTimeout ?? false
                 if !isTimeout || failures >= 3 { return fail(AirPlayError(description: "speaker stopped responding (\(error))"), from: "feedback") }
             }
         }

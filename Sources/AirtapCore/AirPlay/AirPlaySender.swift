@@ -149,7 +149,7 @@ public final class AirPlaySender {
                         decoding = false
                         Log.info("events", "event messages can no longer be decoded; ignoring the rest of them")
                     }
-                } catch let error as NetworkError where error.description.hasPrefix("timed out") {
+                } catch let error as NetworkError where error.isTimeout {
                     continue
                 } catch {
                     guard let self, self.isRunning else { return }  // closed along with the session
