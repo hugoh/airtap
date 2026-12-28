@@ -1,10 +1,22 @@
 import AppKit
 import CoreAudio
 import Foundation
+import os
 
-private final class TapFeed: @unchecked Sendable {
+final class TapFeed: @unchecked Sendable {
     var feed: PCMFeed?
-    var peak: Float = 0
+    private let peak = OSAllocatedUnfairLock(initialState: Float(0))
+
+    /// Called once per buffer on the audio thread.
+    func record(peak level: Float) { peak.withLock { $0 = max($0, level) } }
+
+    /// The loudest sample since the last call.
+    func takePeak() -> Float {
+        peak.withLock { level in
+            defer { level = 0 }
+            return level
+        }
+    }
 }
 
 /// Its mutable state is only touched by `start` and `stop`, which callers must not run concurrently.
@@ -113,8 +125,7 @@ public final class StreamSession {
         timer.setEventHandler { [weak self, weak router] in
             // A rebuilt tap can run at another rate, for example after the output device changed.
             if let router { sampleRate = Int(router.format.mSampleRate) }
-            let level = tap.peak
-            tap.peak = 0
+            let level = tap.takePeak()
             Log.debug("capture") { String(format: "input level %.3f", level) }
             let connection = stream.connection
             if let muted = mute.evaluate(streaming: connection.connectedSince != nil, now: Clock.now()) { router?.setMuted(muted) }
@@ -128,16 +139,18 @@ public final class StreamSession {
 
     private static func push(_ input: UnsafePointer<AudioBufferList>, into feed: PCMFeed, tap: TapFeed) {
         let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
+        var peak: Float = 0
         if buffers.count == 1, let samples = buffers[0].mData?.assumingMemoryBound(to: Float.self) {
             let frames = Int(buffers[0].mDataByteSize) / (2 * MemoryLayout<Float>.size)
-            for index in 0..<frames * 2 { tap.peak = max(tap.peak, abs(samples[index])) }
+            for index in 0..<frames * 2 { peak = max(peak, abs(samples[index])) }
             feed.push(samples, frames: frames)
         } else if buffers.count == 2,
                   let left = buffers[0].mData?.assumingMemoryBound(to: Float.self),
                   let right = buffers[1].mData?.assumingMemoryBound(to: Float.self) {
             let frames = Int(buffers[0].mDataByteSize) / MemoryLayout<Float>.size
-            for frame in 0..<frames { tap.peak = max(tap.peak, abs(left[frame]), abs(right[frame])) }
+            for frame in 0..<frames { peak = max(peak, abs(left[frame]), abs(right[frame])) }
             feed.push(left: left, right: right, frames: frames)
         }
+        tap.record(peak: peak)
     }
 }
