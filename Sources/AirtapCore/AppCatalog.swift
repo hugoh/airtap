@@ -20,12 +20,6 @@ public struct ListedApp: Identifiable, Equatable {
     public let bundleID: String
     public let name: String
     public let isPlaying: Bool
-
-    public init(bundleID: String, name: String, isPlaying: Bool) {
-        self.bundleID = bundleID
-        self.name = name
-        self.isPlaying = isPlaying
-    }
 }
 
 public enum AppCatalog {

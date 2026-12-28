@@ -7,14 +7,6 @@ public struct HealthSample: Equatable {
     public var resends: Int
     public var keepAliveFailures: Int
     public var latenessMilliseconds: Int
-
-    public init(gaps: Int, dropped: Int, resends: Int, keepAliveFailures: Int, latenessMilliseconds: Int) {
-        self.gaps = gaps
-        self.dropped = dropped
-        self.resends = resends
-        self.keepAliveFailures = keepAliveFailures
-        self.latenessMilliseconds = latenessMilliseconds
-    }
 }
 
 public struct HealthAssessment: Equatable {
@@ -23,11 +15,6 @@ public struct HealthAssessment: Equatable {
     public var level: Level
     /// Most important first.
     public var problems: [String]
-
-    public init(level: Level, problems: [String]) {
-        self.level = level
-        self.problems = problems
-    }
 }
 
 /// Decides whether a stream is stable by looking at what happened in the last minute, so a single hiccup does not
@@ -112,34 +99,6 @@ public struct StreamHealth: Equatable {
     public var inputLevel: Float
     public var isSilent: Bool
     public var tapSampleRate: Int
-
-    public init(
-        speaker: String, address: String, assessment: HealthAssessment, pairingMilliseconds: Int, setupMilliseconds: Int,
-        uptimeSeconds: Int, reconnects: Int, lastReconnectReason: String?, keepAliveMilliseconds: Int?, packetsPerSecond: Int,
-        resendsLastMinute: Int, worstLatenessMilliseconds: Int, bufferMilliseconds: Int, targetBufferMilliseconds: Int,
-        gapsLastMinute: Int, droppedLastMinute: Int, driftCorrections: Int, inputLevel: Float, isSilent: Bool, tapSampleRate: Int
-    ) {
-        self.speaker = speaker
-        self.address = address
-        self.assessment = assessment
-        self.pairingMilliseconds = pairingMilliseconds
-        self.setupMilliseconds = setupMilliseconds
-        self.uptimeSeconds = uptimeSeconds
-        self.reconnects = reconnects
-        self.lastReconnectReason = lastReconnectReason
-        self.keepAliveMilliseconds = keepAliveMilliseconds
-        self.packetsPerSecond = packetsPerSecond
-        self.resendsLastMinute = resendsLastMinute
-        self.worstLatenessMilliseconds = worstLatenessMilliseconds
-        self.bufferMilliseconds = bufferMilliseconds
-        self.targetBufferMilliseconds = targetBufferMilliseconds
-        self.gapsLastMinute = gapsLastMinute
-        self.droppedLastMinute = droppedLastMinute
-        self.driftCorrections = driftCorrections
-        self.inputLevel = inputLevel
-        self.isSilent = isSilent
-        self.tapSampleRate = tapSampleRate
-    }
 
     /// An estimate: the buffered audio plus what the speaker adds, not a measurement.
     public var delaySeconds: Double { Self.protocolDelaySeconds + Double(bufferMilliseconds) / 1000 + Self.renderDelaySeconds }
