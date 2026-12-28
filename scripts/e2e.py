@@ -32,6 +32,7 @@ from srptools import SRPContext, SRPServerSession, constants
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TLV = hap_tlv8.TlvValue
+NTP_UNIX_OFFSET = 2208988800
 
 
 def new_listener():
@@ -53,6 +54,7 @@ class FakeReceiver:
         request_retransmit=False,
         feedback_status=200,
         bad_proof=False,
+        record_delay=0,
     ):
         self.listener = listener
         self.port = listener.getsockname()[1]
@@ -63,6 +65,8 @@ class FakeReceiver:
         self.request_retransmit = request_retransmit
         self.feedback_status = feedback_status
         self.bad_proof = bad_proof
+        self.record_delay = record_delay
+        self.leads = []  # seconds between each packet's arrival and its play time
         self.control_sock = None
         self.raw_packets = {}
         self.retransmit_request = None
@@ -224,6 +228,12 @@ class FakeReceiver:
         pcm = cipher.decrypt(sealed, nonce=b"\x00" * 4 + nonce8, aad=header[4:12])
         seq, ts, ssrc = struct.unpack(">HII", header[2:12])
         self.audio.append((seq, ts, ssrc, header[1], pcm))
+        if self.sync_packets:
+            base, seconds, fraction = struct.unpack(">III", self.sync_packets[-1][4:16])
+            plays_at = (
+                seconds - NTP_UNIX_OFFSET + fraction / 2**32 + (ts - base) / 44100
+            )
+            self.leads.append(plays_at - time.time())
         self.raw_packets[seq] = data
         if (
             self.request_retransmit
@@ -345,6 +355,7 @@ class FakeReceiver:
                     self.feedback_count += 1
                     self._respond(conn, protocol, cseq, code=self.feedback_status)
                 elif method == "RECORD":
+                    time.sleep(self.record_delay)
                     self._respond(conn, protocol, cseq)
                     if self.drop_after:
                         threading.Timer(self.drop_after, self._drop, [conn]).start()
@@ -735,9 +746,28 @@ def scenario_bad_proof(report):
     report.check("no audio was sent to it", not receiver.audio)
 
 
+def scenario_slow_start(report):
+    print(
+        "\n== Scenario 6: a speaker slow to answer RECORD must still get audio ahead of its play time"
+    )
+    receiver = FakeReceiver(new_listener(), record_delay=2)
+    threading.Thread(target=receiver.serve, daemon=True).start()
+    process = run_sender(receiver.port, 4, timeout=60)
+    time.sleep(0.5)
+    print_log_tail(process, 4)
+    report.check(
+        "sender exited cleanly", process.returncode == 0, f"exit {process.returncode}"
+    )
+    report.check(
+        "every packet arrives at least 1.2 s before it plays",
+        bool(receiver.leads) and min(receiver.leads) > 1.2,
+        f"tightest {min(receiver.leads):.2f} s" if receiver.leads else "no packets",
+    )
+
+
 def scenario_fail_open(report):
     print(
-        "\n== Scenario 8: an outage longer than a reconnect gives the app's sound back to the Mac"
+        "\n== Scenario 9: an outage longer than a reconnect gives the app's sound back to the Mac"
     )
     listener = new_listener()
     first = FakeReceiver(listener, drop_after=3)
@@ -790,7 +820,7 @@ def scenario_fail_open(report):
 
 def scenario_capture(report):
     print(
-        "\n== Scenario 6: real tapped audio from an app, through the feed, to the speaker"
+        "\n== Scenario 7: real tapped audio from an app, through the feed, to the speaker"
     )
     receiver = FakeReceiver(new_listener())
     threading.Thread(target=receiver.serve, daemon=True).start()
@@ -858,7 +888,7 @@ def scenario_capture(report):
 
 
 def scenario_app_restart(report):
-    print("\n== Scenario 7: the app quits and comes back; the tap must be rebuilt")
+    print("\n== Scenario 8: the app quits and comes back; the tap must be rebuilt")
     receiver = FakeReceiver(new_listener())
     threading.Thread(target=receiver.serve, daemon=True).start()
     tone = start_tone()
@@ -916,6 +946,7 @@ def main() -> int:
     scenario_silent_speaker(report)
     scenario_feedback_unsupported(report)
     scenario_bad_proof(report)
+    scenario_slow_start(report)
     if os.environ.get("AIRTAP_E2E_CAPTURE", "1") != "0":
         scenario_capture(report)
         scenario_app_restart(report)
