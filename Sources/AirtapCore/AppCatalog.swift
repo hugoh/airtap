@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 public struct RunningApp: Equatable {
@@ -30,6 +31,9 @@ public struct ListedApp: Identifiable, Equatable {
 public enum AppCatalog {
     /// Apple Music clients such as Albums hand playback to this system service, so their own process stays silent.
     public static let musicPlayerService = ListedApp(bundleID: "com.apple.MediaPlayer.RemotePlayerService", name: "Apple Music playback", isPlaying: false)
+
+    /// Whether apps with this policy can appear in the list. Audio must not be attributed to one that cannot: it would vanish.
+    public static func isListable(_ policy: NSApplication.ActivationPolicy) -> Bool { policy != .prohibited }
 
     /// The id an audio process is known by. The music player service gets the id of the app it plays for as a prefix, like
     /// any other helper, so that choosing that app captures it.

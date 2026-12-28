@@ -50,7 +50,8 @@ private func responsibleApp(of process: AudioObjectID) -> String? {
     var pid: pid_t = 0
     var size = UInt32(MemoryLayout<pid_t>.size)
     guard AudioObjectGetPropertyData(process, &addr, 0, nil, &size, &pid) == noErr, let owner = responsiblePID?(pid), owner > 0 else { return nil }
-    return NSRunningApplication(processIdentifier: owner)?.bundleIdentifier
+    guard let app = NSRunningApplication(processIdentifier: owner), AppCatalog.isListable(app.activationPolicy) else { return nil }
+    return app.bundleIdentifier
 }
 
 private func audioProcessID(_ process: AudioObjectID) -> String {

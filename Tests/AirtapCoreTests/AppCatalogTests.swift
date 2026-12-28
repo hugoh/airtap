@@ -44,6 +44,12 @@ final class AppCatalogTests: XCTestCase {
         XCTAssertEqual(AppCatalog.audioProcessID(bundleID: "com.apple.Music", responsibleApp: "com.apple.Terminal"), "com.apple.Music")
     }
 
+    func testBackgroundOnlyAppsCannotOwnAudioBecauseTheMenuNeverListsThem() {
+        XCTAssertTrue(AppCatalog.isListable(.regular))
+        XCTAssertTrue(AppCatalog.isListable(.accessory))
+        XCTAssertFalse(AppCatalog.isListable(.prohibited))
+    }
+
     func testAppIsPlayingIfAnyOfItsProcessesIs() {
         let listed = AppCatalog.listed(
             audio: audio([("com.google.Chrome", false), ("com.google.Chrome.helper", true), ("com.google.Chrome.helper.Renderer", false)]),
