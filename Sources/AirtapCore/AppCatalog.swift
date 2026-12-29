@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 public struct RunningApp: Equatable {
@@ -19,17 +20,21 @@ public struct ListedApp: Identifiable, Equatable {
     public let bundleID: String
     public let name: String
     public let isPlaying: Bool
-
-    public init(bundleID: String, name: String, isPlaying: Bool) {
-        self.bundleID = bundleID
-        self.name = name
-        self.isPlaying = isPlaying
-    }
 }
 
 public enum AppCatalog {
     /// Apple Music clients such as Albums hand playback to this system service, so their own process stays silent.
     public static let musicPlayerService = ListedApp(bundleID: "com.apple.MediaPlayer.RemotePlayerService", name: "Apple Music playback", isPlaying: false)
+
+    /// Whether apps with this policy can appear in the list. Audio must not be attributed to one that cannot: it would vanish.
+    public static func isListable(_ policy: NSApplication.ActivationPolicy) -> Bool { policy != .prohibited }
+
+    /// The id an audio process is known by. The music player service gets the id of the app it plays for as a prefix, like
+    /// any other helper, so that choosing that app captures it.
+    static func audioProcessID(bundleID: String, responsibleApp: String?) -> String {
+        guard bundleID == musicPlayerService.bundleID, let responsibleApp, responsibleApp != bundleID else { return bundleID }
+        return "\(responsibleApp).\(bundleID)"
+    }
 
     /// Folds audio processes (`com.electron.pocket-casts.helper`, ...) into the running apps that own them and hides
     /// the ones nobody owns, such as system daemons. Background agents show up only while they are playing, and

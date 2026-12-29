@@ -26,11 +26,13 @@ swift build -c release
 
 App names and speaker names are case-insensitive substrings.
 
+Apps such as Albums play Apple Music through a macOS service; airtap captures that service together with the app.
+
 Install with Homebrew: `brew install hugoh/tap/airtap` (CLI) or `brew install --cask hugoh/tap/airtap` (menu bar app).
 
 Menu bar app: `scripts/make-app.sh` (or `mise run app`) builds `build/Airtap.app`. On first run macOS asks for
-System Audio Recording and Local Network access. Its log is `~/Library/Logs/airtap.log` (appended across runs, rotated
-at 2 MB); the menu has a debug toggle.
+System Audio Recording and Local Network access. Its log is `~/Library/Logs/airtap.log` (dated lines, appended across
+runs, rotated at 2 MB); the menu has a debug toggle.
 
 The bundle is ad-hoc signed by default, so macOS asks for those permissions again after every rebuild. To keep them,
 create a code-signing certificate (Keychain Access → Certificate Assistant → Create a Certificate → Code Signing) and
@@ -96,9 +98,9 @@ hk check --all             # linters, including SwiftLint
 ./scripts/gen_vectors.py > Tests/AirtapCoreTests/Vectors.swift   # regenerate vectors
 ```
 
-`e2e.py` runs eight scenarios against a fake speaker built on pyatv's own crypto: a clean session with a retransmit
+`e2e.py` runs nine scenarios against a fake speaker built on pyatv's own crypto: a clean session with a retransmit
 request, a dropped connection, a speaker that goes silent, a speaker that rejects keep-alives, a speaker that fails
-pairing, real audio tapped from a helper app (`TestTone`), that app quitting and returning, and an outage long enough to
+pairing, a speaker slow to start, real audio tapped from a helper app (`TestTone`), that app quitting and returning, and an outage long enough to
 un-mute the app. The last three play a very quiet tone on the Mac for a moment and need an audio device, so CI sets
 `AIRTAP_E2E_CAPTURE=0` to skip them.
 

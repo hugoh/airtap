@@ -85,9 +85,7 @@ public final class AirPlaySender {
         let control = try keep(UDPSocket(), in: \.controlSocket) { $0.close() }
         let timing = try keep(UDPSocket(), in: \.timingSocket) { $0.close() }
         // The speaker asks for timing while it processes the stream SETUP and will not reply until it gets an answer.
-        stateLock.lock()
-        timingActive = true
-        stateLock.unlock()
+        locked { timingActive = true }
         spawn("timing", priority: .userInteractive) { [self] in timingLoop(timing) }
 
         let setupStarted = Clock.now()
@@ -151,7 +149,7 @@ public final class AirPlaySender {
                         decoding = false
                         Log.info("events", "event messages can no longer be decoded; ignoring the rest of them")
                     }
-                } catch let error as NetworkError where error.description.hasPrefix("timed out") {
+                } catch let error as NetworkError where error.isTimeout {
                     continue
                 } catch {
                     guard let self, self.isRunning else { return }  // closed along with the session
@@ -193,6 +191,12 @@ public final class AirPlaySender {
         ])
         try sendStartingVolume(over: rtsp)
 
+        // The speaker took its time over those requests; without a fresh start that wait would come out of its buffer.
+        locked {
+            startTimestamp = NTP.toTimestamp(NTP.now(), rate: Self.sampleRate)
+            headTimestamp = startTimestamp
+        }
+        try? sendSync(first: false, over: control, to: controlAddress)
         spawn("feedback", priority: .utility) { [self] in feedbackLoop(rtsp) }
         // Pacing audio is the one job here that must not wait behind other work.
         spawn("audio", priority: .userInteractive) { [self] in audioLoop(audio: audio, cipher: cipher, source: source, ssrc: rtsp.sessionID) }
@@ -252,10 +256,7 @@ public final class AirPlaySender {
                 lateMilliseconds = late
             }
 
-            stateLock.lock()
-            let seqno = sequence
-            let timestamp = UInt32(truncatingIfNeeded: headTimestamp - startTimestamp + Self.latency)
-            stateLock.unlock()
+            let (seqno, timestamp) = locked { (sequence, rtpHead) }
             let packet: Data
             var dropped = false
             do {
@@ -287,26 +288,19 @@ public final class AirPlaySender {
     }
 
     private func controlLoop(_ control: UDPSocket, destination: sockaddr_in) {
-        var destination = destination
         var nextSync = ProcessInfo.processInfo.systemUptime
         var first = true
         while isRunning {
             let now = ProcessInfo.processInfo.systemUptime
             if now >= nextSync {
-                stateLock.lock()
-                let ntp = NTP.fromTimestamp(headTimestamp, rate: Self.sampleRate)
-                let rtpTime = UInt32(truncatingIfNeeded: headTimestamp - startTimestamp + Self.latency)
-                stateLock.unlock()
-                let parts = NTP.parts(ntp)
-                let packet = RTP.sync(first: first, nowWithoutLatency: rtpTime &- UInt32(Self.latency), ntpSeconds: parts.seconds, ntpFraction: parts.fraction, now: rtpTime)
                 do {
-                    try control.send(packet, to: &destination)
+                    try sendSync(first: first, over: control, to: destination)
                 } catch let error as NetworkError where error.isTransient {
                     Log.debug("control") { "sync packet not sent: \(error)" }
                 } catch {
                     return fail(error, from: "control")
                 }
-                logStats(rtpTime: rtpTime)
+                logStats()
                 first = false
                 nextSync = now + 1
             }
@@ -317,13 +311,24 @@ public final class AirPlaySender {
         }
     }
 
+    /// Tells the speaker which audio is due at which time.
+    private func sendSync(first: Bool, over control: UDPSocket, to destination: sockaddr_in) throws {
+        var destination = destination
+        let (ntp, rtpTime) = locked { (NTP.parts(NTP.fromTimestamp(headTimestamp, rate: Self.sampleRate)), rtpHead) }
+        let packet = RTP.sync(first: first, nowWithoutLatency: rtpTime &- UInt32(Self.latency), ntpSeconds: ntp.seconds, ntpFraction: ntp.fraction, now: rtpTime)
+        try control.send(packet, to: &destination)
+    }
+
+    /// The RTP time of the next packet. Read with the state lock held.
+    private var rtpHead: UInt32 { UInt32(truncatingIfNeeded: headTimestamp - startTimestamp + Self.latency) }
+
     /// The counters as of the last second, with how long pairing and setup took. Safe from any thread.
     public var diagnostics: SenderStats { statsStore.diagnostics }
 
-    private func logStats(rtpTime: UInt32) {
+    private func logStats() {
         let snapshot = statsStore.takeSnapshot()
-        let feed = locked { source }?.debugSummary ?? ""
-        Log.debug("stats") { "\(snapshot.summary(rtpTime: rtpTime)) \(feed)" }
+        let (source, rtpTime) = locked { (self.source, rtpHead) }
+        Log.debug("stats") { "\(snapshot.summary(rtpTime: rtpTime)) \(source?.debugSummary ?? "")" }
     }
 
     private func resend(request: Data, to address: sockaddr_in, over control: UDPSocket) {
@@ -334,10 +339,7 @@ public final class AirPlaySender {
         statsStore.update { $0.retransmitRequests += 1 }
         Log.debug("control") { "retransmit request: seq \(lost) x\(count)" }
         for offset in 0..<count {
-            stateLock.lock()
-            let packet = backlog[lost &+ offset]
-            stateLock.unlock()
-            guard let packet else {
+            guard let packet = locked({ backlog[lost &+ offset] }) else {
                 Log.debug("control") { "seq \(lost &+ offset) no longer in backlog" }
                 continue
             }

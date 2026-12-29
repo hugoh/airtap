@@ -1,4 +1,16 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["local>hugoh/renovate-config"]
+  "extends": ["local>hugoh/renovate-config"],
+  "customManagers": [
+    {
+      "description": "The runner handed to the reusable release workflow is an input, which the github-actions manager does not read. The six spaces keep this off the jobs' own runs-on, which it does.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": [
+        "\\n {6}runs-on: (?<depName>[a-z]+)-(?<currentValue>\\d\\S*)"
+      ],
+      "datasourceTemplate": "github-runners",
+      "versioningTemplate": "docker"
+    }
+  ]
 }

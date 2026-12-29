@@ -145,12 +145,12 @@ final class HealthReporterTests: XCTestCase {
     }
 
     func testNoConnectionMeansNoHealth() {
-        var reporter = HealthReporter(speakerName: "Kitchen")
+        var reporter = HealthReporter()
         XCTAssertNil(reporter.report(connection: .init(), feed: feed, inputLevel: 0.2, sampleRate: 48000, now: 0))
     }
 
     func testReportsTheNumbersTheMenuShows() throws {
-        var reporter = HealthReporter(speakerName: "Kitchen")
+        var reporter = HealthReporter()
         let health = try XCTUnwrap(reporter.report(connection: connection(packets: 125), feed: feed, inputLevel: 0.2, sampleRate: 48000, now: 0))
         XCTAssertEqual(health.speaker, "Kitchen")
         XCTAssertEqual(health.address, "192.168.68.27:7000")
@@ -162,7 +162,7 @@ final class HealthReporterTests: XCTestCase {
     }
 
     func testPacketsPerSecondIsTheDifferenceBetweenTicksAndSurvivesANewSession() throws {
-        var reporter = HealthReporter(speakerName: "Kitchen")
+        var reporter = HealthReporter()
         _ = reporter.report(connection: connection(packets: 1000), feed: feed, inputLevel: 0.2, sampleRate: 48000, now: 0)
         let steady = try XCTUnwrap(reporter.report(connection: connection(packets: 1125), feed: feed, inputLevel: 0.2, sampleRate: 48000, now: 1))
         XCTAssertEqual(steady.packetsPerSecond, 125)
@@ -171,7 +171,7 @@ final class HealthReporterTests: XCTestCase {
     }
 
     func testProblemsFeedTheAssessment() throws {
-        var reporter = HealthReporter(speakerName: "Kitchen")
+        var reporter = HealthReporter()
         _ = reporter.report(connection: connection(packets: 125), feed: feed, inputLevel: 0.2, sampleRate: 48000, now: 0)
         var gappy = feed
         gappy.underruns = 2
@@ -182,7 +182,7 @@ final class HealthReporterTests: XCTestCase {
     }
 
     func testResendsCountPacketsNotRequests() throws {
-        var reporter = HealthReporter(speakerName: "Kitchen")
+        var reporter = HealthReporter()
         _ = reporter.report(connection: connection(packets: 125), feed: feed, inputLevel: 0.2, sampleRate: 48000, now: 0)
         var burst = connection(packets: 250)
         burst.sender?.retransmitRequests = 1
@@ -193,7 +193,7 @@ final class HealthReporterTests: XCTestCase {
     }
 
     func testTheAppCountsAsSilentOnlyAfterTenQuietSeconds() throws {
-        var reporter = HealthReporter(speakerName: "Kitchen")
+        var reporter = HealthReporter()
         var health: StreamHealth?
         for second in 0..<9 { health = reporter.report(connection: connection(packets: 125 * second), feed: feed, inputLevel: 0, sampleRate: 48000, now: TimeInterval(second)) }
         XCTAssertEqual(health?.isSilent, false)

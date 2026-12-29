@@ -53,7 +53,7 @@ final class Model: ObservableObject {
     init() {
         let file = Log.fileSink(url: Self.logURL, maxBytes: 2 * 1024 * 1024)
         Log.sink = { line in
-            file(line)
+            file(Log.dated(line))
             Log.writeToStandardError(line)
         }
     }
@@ -80,7 +80,7 @@ final class Model: ObservableObject {
 
     private func refreshApps() {
         let running = NSWorkspace.shared.runningApplications.compactMap { application -> (RunningApp, NSImage?)? in
-            guard application.activationPolicy != .prohibited, let id = application.bundleIdentifier else { return nil }
+            guard AppCatalog.isListable(application.activationPolicy), let id = application.bundleIdentifier else { return nil }
             return (RunningApp(bundleID: id, name: application.localizedName ?? id, isRegular: application.activationPolicy == .regular), application.icon)
         }
         let inUse = isStreaming ? app : nil

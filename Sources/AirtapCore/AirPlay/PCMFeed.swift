@@ -15,7 +15,7 @@ public struct FeedStats: Equatable {
 /// It keeps a small cushion so chunked delivery never starves the sender, and nudges the buffer level by one
 /// frame per packet to absorb drift between the Mac's audio clock and the pace the speaker is fed at.
 public final class PCMFeed: PCMSource {
-    private static let maxInputRate = 192_000.0
+    private static let maxInputRate = 768_000.0
 
     private let outputFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 44100, channels: 2, interleaved: true)!
     private let prebufferSeconds: Double

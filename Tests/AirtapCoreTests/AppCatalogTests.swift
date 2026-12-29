@@ -28,6 +28,28 @@ final class AppCatalogTests: XCTestCase {
         XCTAssertEqual(listed, [ListedApp(bundleID: "com.apple.MediaPlayer.RemotePlayerService", name: "Apple Music playback", isPlaying: true)])
     }
 
+    func testTheSystemMusicPlayerCountsAsAHelperOfTheAppItPlaysFor() {
+        let albums = "com.talkingsmall.Albums"
+        let player = AppCatalog.audioProcessID(bundleID: "com.apple.MediaPlayer.RemotePlayerService", responsibleApp: albums)
+        let listed = AppCatalog.listed(audio: audio([(albums, false), (player, true)]), running: running + [RunningApp(bundleID: albums, name: "Albums")])
+        XCTAssertEqual(listed, [ListedApp(bundleID: albums, name: "Albums", isPlaying: true)])
+        XCTAssertEqual(BundleMatch.indices(of: [albums, player, "com.apple.Music"], matching: albums), [0, 1])
+        XCTAssertEqual(BundleMatch.indices(of: [albums, player], matching: "com.apple.MediaPlayer.RemotePlayerService"), [1])
+    }
+
+    func testOnlyTheSystemMusicPlayerWithAKnownAppIsAttributed() {
+        let player = "com.apple.MediaPlayer.RemotePlayerService"
+        XCTAssertEqual(AppCatalog.audioProcessID(bundleID: player, responsibleApp: nil), player)
+        XCTAssertEqual(AppCatalog.audioProcessID(bundleID: player, responsibleApp: player), player)
+        XCTAssertEqual(AppCatalog.audioProcessID(bundleID: "com.apple.Music", responsibleApp: "com.apple.Terminal"), "com.apple.Music")
+    }
+
+    func testBackgroundOnlyAppsCannotOwnAudioBecauseTheMenuNeverListsThem() {
+        XCTAssertTrue(AppCatalog.isListable(.regular))
+        XCTAssertTrue(AppCatalog.isListable(.accessory))
+        XCTAssertFalse(AppCatalog.isListable(.prohibited))
+    }
+
     func testAppIsPlayingIfAnyOfItsProcessesIs() {
         let listed = AppCatalog.listed(
             audio: audio([("com.google.Chrome", false), ("com.google.Chrome.helper", true), ("com.google.Chrome.helper.Renderer", false)]),

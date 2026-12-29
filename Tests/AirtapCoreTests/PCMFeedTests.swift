@@ -44,6 +44,14 @@ final class PCMFeedTests: XCTestCase {
         XCTAssertEqual(frequency(of: left), 1000, accuracy: 20)
     }
 
+    func testAHighRateDeviceKeepsItsPitch() {
+        let feed = PCMFeed(inputRate: 384_000)
+        push(sine(frames: 192_000, rate: 384_000), into: feed)
+        var output = Data()
+        for _ in 0..<15 { output += feed.readPacket(frames: 352) }
+        XCTAssertEqual(frequency(of: leftChannel(output).dropFirst(1000)), 1000, accuracy: 30)
+    }
+
     func testStarvedFeedYieldsSilence() {
         XCTAssertEqual(PCMFeed(inputRate: 48000).readPacket(frames: 352), silentPacket)
     }

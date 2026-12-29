@@ -3,10 +3,13 @@ import Foundation
 struct NetworkError: Error, CustomStringConvertible {
     let description: String
     let code: Int32?
+    /// Nothing arrived in the time allowed; the connection itself may be fine.
+    let isTimeout: Bool
 
-    init(description: String, code: Int32? = nil) {
+    init(description: String, code: Int32? = nil, isTimeout: Bool = false) {
         self.description = description
         self.code = code
+        self.isTimeout = isTimeout
     }
 
     static func posix(_ what: String) -> NetworkError {
@@ -120,7 +123,7 @@ final class TCPConnection {
     /// Throws on timeout and when either side closed the connection.
     func receive(timeout: TimeInterval) throws -> Data {
         guard !isClosed else { throw NetworkError(description: "connection closed") }
-        guard waitReadable(descriptor, timeout: timeout) else { throw NetworkError(description: "timed out waiting for data") }
+        guard waitReadable(descriptor, timeout: timeout) else { throw NetworkError(description: "timed out waiting for data", isTimeout: true) }
         var buffer = [UInt8](repeating: 0, count: 65536)
         let count = recv(descriptor, &buffer, buffer.count, 0)
         guard count > 0 else {
