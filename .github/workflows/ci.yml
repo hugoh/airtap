@@ -42,7 +42,7 @@ jobs:
               - '!*.md'
               - '!hk.pkl'
               - '!.config/mise/conf.d/lint.toml'
-              - '!.{gitleaks,rumdl,ryl,typos}.toml'
+              - '!.{rumdl,ryl,typos}.toml'
               - '!biome.json'
               - '!.swiftlint.yml'
               - '!.renovaterc.json'
@@ -56,8 +56,8 @@ jobs:
       statuses: write
     runs-on: ubuntu-latest
     steps:
-      - uses: hugoh/gh-workflows/setup@c5403d877306a7a5900786c61f2a9be50347ab08 # v1.58.2
-      - uses: hugoh/gh-workflows/hk-check@c5403d877306a7a5900786c61f2a9be50347ab08 # v1.58.2
+      - uses: hugoh/gh-workflows/setup@604384c62d85740168d7f96628d99eb33357367f # v1.58.3
+      - uses: hugoh/gh-workflows/hk-check@604384c62d85740168d7f96628d99eb33357367f # v1.58.3
         env:
           PINACT_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -83,7 +83,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: hugoh/gh-workflows/setup@c5403d877306a7a5900786c61f2a9be50347ab08 # v1.58.2
+      - uses: hugoh/gh-workflows/setup@604384c62d85740168d7f96628d99eb33357367f # v1.58.3
       - run: mise run test:unit
       # Hosted runners have no audio device or capture permission, so the three tap scenarios are skipped there.
       - run: mise run test:e2e
@@ -105,7 +105,7 @@ jobs:
   release:
     needs: ci-gate
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    uses: hugoh/gh-workflows/.github/workflows/release.yml@c5403d877306a7a5900786c61f2a9be50347ab08 # v1.58.2
+    uses: hugoh/gh-workflows/.github/workflows/release.yml@604384c62d85740168d7f96628d99eb33357367f # v1.58.3
     permissions:
       contents: write
       id-token: write
@@ -124,7 +124,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: hugoh/gh-workflows/setup@c5403d877306a7a5900786c61f2a9be50347ab08 # v1.58.2
+      - uses: hugoh/gh-workflows/setup@604384c62d85740168d7f96628d99eb33357367f # v1.58.3
       - name: Update Homebrew tap
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
